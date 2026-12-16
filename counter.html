@@ -389,6 +389,18 @@
     }
 
     .entry-item.unsaved { border-color: var(--rose); }
+    /* In flight: not failed, so no rose. */
+    .unsaved-tag.saving { background: var(--muted); }
+    .entry-item.unsaved.saving { border-color: var(--border); }
+
+    /* "1 from an earlier day not saved yet · Retry" at the top of Today. */
+    .earlier-unsaved {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-color: var(--rose);
+    }
 
     /* ── Entry list ── */
     .entries-list {
@@ -457,7 +469,13 @@
       font-size: 16px;
     }
 
-    .entry-edit-fields .text-input:first-child { border-color: var(--rose); }
+    .entry-edit-fields > .text-input:first-child,
+    .entry-edit-fields .start-row .text-input { border-color: var(--rose); }
+
+    /* Start = minute-precision date-time + whole seconds: iOS Safari's picker has no seconds. */
+    .start-row { display: flex; gap: 6px; }
+    .start-row input[type="datetime-local"] { flex: 1; min-width: 0; }
+    .start-row input[type="number"] { flex: none; width: 3.2em; text-align: center; }
 
     .entry-actions {
       display: flex;
@@ -837,7 +855,7 @@
           <div class="timer-label" id="timerLabel">no entries yet</div>
         </div>
         <div class="start-stop" id="startStopArea">
-          <button class="start-stop-btn" id="startStopBtn">Start</button>
+          <button class="start-stop-btn" id="startStopBtn" data-action="start-stop">Start</button>
           <button class="cancel-btn" id="cancelBtn" data-action="cancel-occurrence" hidden>Cancel (don't save)</button>
         </div>
         <div class="long-stop" id="longStopPanel" hidden>
@@ -855,7 +873,11 @@
         <button class="cancel-btn" id="missedLink" data-action="open-missed">Add one I missed</button>
         <div class="panel-card missed-panel" id="missedPanel" hidden>
           <label class="missed-label" for="missedStart">When it started</label>
-          <input type="datetime-local" step="1" class="text-input" id="missedStart">
+          <div class="start-row">
+            <input type="datetime-local" class="text-input" id="missedStart">
+            <input type="number" class="text-input" id="missedStartSec" min="0" max="59" step="1"
+              inputmode="numeric" aria-label="Seconds" placeholder="s">
+          </div>
           <label class="missed-label" for="missedSeconds">How long it lasted, in seconds (optional)</label>
           <input type="text" class="text-input" id="missedSeconds" inputmode="decimal" placeholder="e.g. 4.5">
           <label class="missed-label" for="missedNote">Note (optional)</label>
@@ -936,6 +958,7 @@
   let todayState   = 'loading';   // 'loading' | 'ready' | 'error'
   let histEntries  = [];
   let savedToday   = [];          // today's rows from the database (todayEntries adds unsaved ones)
+  let todayLoadedFor = null;      // "counterId day" savedToday was last loaded for; a failed refresh keeps it
   let lastStartBeforeToday = null; // start of the newest occurrence before today
   let editingId    = null;
   let editingRef   = null; // client_ref of the unsaved row being edited (it has no id yet)
@@ -968,6 +991,8 @@
     d = new Date(d);
     return `${localDayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
+  // The start fields' date-time: to the minute (seconds have their own field, see readTimes).
+  function toLocalMinuteValue(d) { return toLocalInputValue(d).slice(0, 16); }
 
   function formatTime(d) {
     return new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -1135,6 +1160,7 @@
     editingRef = null;
     panel = null;
     savedToday = [];
+    todayLoadedFor = null;
     todayEntries = [];
     lastStartBeforeToday = null;
     todayState = 'loading';
@@ -1219,6 +1245,7 @@
     if (id === null) { savedToday = []; todayEntries = []; todayState = 'ready'; renderToday(); return; }
 
     const start = startOfDay(new Date());
+    const loadKey = `${id} ${todayKey}`;
     try {
       const [rows, prev] = await Promise.all([
         fetchAllRows(() => client
@@ -1234,12 +1261,17 @@
       if (prev.error) throw prev.error;
       if (token !== todayToken) return;
       savedToday = rows;
+      todayLoadedFor = loadKey;
       lastStartBeforeToday = prev.data[0]?.occurred_at ?? null;
       mergeToday();
       todayState = 'ready';
     } catch (e) {
       if (token !== todayToken) return;
-      todayState = 'error';
+      // A failed refresh keeps the last good list if it is this counter's and this day's;
+      // the error card is only for when nothing has loaded yet.
+      if (todayLoadedFor === loadKey) todayState = 'ready';
+      else { savedToday = []; todayState = 'error'; }
+      mergeToday(); // unsaved rows show either way, so a Stop pressed now appears with its Retry
     }
     renderToday();
   }
@@ -1263,17 +1295,29 @@
     else localStorage.removeItem(UNSAVED_KEY);
   }
 
+  // Saves in flight, by client_ref: those rows show "Saving…", with no edit and no Retry.
+  const saving = new Set();
+
+  // Same start, end and note. The database writes times in another format: compare instants.
+  function sameRow(a, b) {
+    const t = v => v ? new Date(v).getTime() : null;
+    return t(a.occurred_at) === t(b.occurred_at) && t(a.ended_at) === t(b.ended_at)
+      && (a.note ?? null) === (b.note ?? null);
+  }
+
   function mergeToday() {
-    // A row the database already has (its reply was lost) must not show twice:
-    // drop it from the unsaved list for good.
-    const savedRefs = new Set(savedToday.map(r => r.client_ref).filter(Boolean));
+    // A row the database already has (its reply was lost) must not show twice: drop it from
+    // the unsaved list for good, unless it was edited after it was sent. Then the edited copy
+    // shows in its place and stays unsaved, and the next send upserts it over the old one.
+    const savedByRef = new Map(savedToday.filter(r => r.client_ref).map(r => [r.client_ref, r]));
     const all = getUnsaved();
-    const pending = all.filter(r => !savedRefs.has(r.client_ref));
+    const pending = all.filter(r => !savedByRef.has(r.client_ref) || !sameRow(r, savedByRef.get(r.client_ref)));
     if (pending.length !== all.length) setUnsaved(pending);
+    const pendingRefs = new Set(pending.map(r => r.client_ref));
     const unsaved = pending
       .filter(r => r.counter_id === activeId && localDayKey(r.occurred_at) === todayKey)
       .map(r => ({ ...r, _unsaved: true }));
-    todayEntries = sortNewestFirst([...savedToday, ...unsaved]);
+    todayEntries = sortNewestFirst([...savedToday.filter(r => !pendingRefs.has(r.client_ref)), ...unsaved]);
     if (editingRef !== null && !unsaved.some(r => r.client_ref === editingRef)) editingRef = null;
   }
 
@@ -1285,21 +1329,57 @@
     return n <= MAX_SECONDS ? n : null;
   }
 
+  // Upsert on client_ref: a re-send (after a lost reply, or of an edited copy) carries the
+  // latest local copy and still makes one row. Returns the database's row, or null.
   async function saveRow(row) {
     try {
-      const { error } = await client.from('occurrences').insert(row);
-      return !error || error.code === '23505'; // 23505: this client_ref is already saved
+      const { data, error } = await client.from('occurrences')
+        .upsert(row, { onConflict: 'client_ref' }).select().single();
+      return error ? null : data;
     } catch (e) {
-      return false;
+      return null;
     }
+  }
+
+  // A just-saved row joins today's list at once, so a refresh failing after it can't hide it.
+  function keepSaved(dbRow) {
+    if (dbRow.counter_id !== activeId || localDayKey(dbRow.occurred_at) !== todayKey) return;
+    savedToday = [...savedToday.filter(r => r.client_ref !== dbRow.client_ref), dbRow];
+  }
+
+  // The one way an unsaved row is sent (Stop, Add one I missed, every retry). Sends its latest
+  // local copy; it leaves the unsaved list only if it wasn't edited while in flight, and an
+  // edited copy is sent in turn. Returns true once the database has the latest copy.
+  async function sendUnsaved(ref) {
+    saving.add(ref);
+    renderToday();
+    let ok = true;
+    while (true) {
+      const row = getUnsaved().find(r => r.client_ref === ref);
+      if (!row) break; // another tab, or a fetch, already found it saved
+      const saved = await saveRow(row);
+      if (!saved) { ok = false; break; }
+      const now = getUnsaved().find(r => r.client_ref === ref);
+      if (now && !sameRow(now, row)) continue; // edited while in flight: send the newer copy
+      setUnsaved(getUnsaved().filter(r => r.client_ref !== ref));
+      keepSaved(saved);
+      break;
+    }
+    saving.delete(ref);
+    // Failed: back from "Saving…" to "Not saved" with its Retry. Saved: the caller's fetchToday()
+    // redraws, and if that fetch fails the list kept by keepSaved() still has the row.
+    if (!ok) renderToday();
+    return ok;
   }
 
   async function commitRow(row) {
     setUnsaved([...getUnsaved().filter(r => r.client_ref !== row.client_ref), row]);
     mergeToday();
-    renderToday();
-    if (await saveRow(row)) {
-      setUnsaved(getUnsaved().filter(r => r.client_ref !== row.client_ref));
+    if (await sendUnsaved(row.client_ref)) {
+      // Today's list doesn't show another day's row: say where it went.
+      const day = localDayKey(row.occurred_at);
+      if (day !== todayKey) showError(`Added to ${new Date(day + 'T00:00:00')
+        .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`);
       await fetchToday();
     } else {
       showError("Couldn't save it. It's kept on this phone; tap Retry.");
@@ -1311,9 +1391,10 @@
     if (retrying || !getUnsaved().length) return;
     retrying = true;
     let failed = 0, saved = 0;
-    for (const row of getUnsaved()) {
-      if (await saveRow(row)) { saved++; setUnsaved(getUnsaved().filter(r => r.client_ref !== row.client_ref)); }
-      else failed++;
+    // By client_ref: each send reads that row's copy as it is then, so an edit made meanwhile is what goes.
+    for (const ref of getUnsaved().map(r => r.client_ref)) {
+      if (saving.has(ref)) continue; // its first save (commitRow) is still in flight
+      if (await sendUnsaved(ref)) saved++; else failed++;
     }
     retrying = false;
     if (failed && byHand) showError("Still couldn't save. It stays on this phone; try again when you have signal.");
@@ -1368,6 +1449,7 @@
       localStorage.setItem(RUNNING_KEY, JSON.stringify({ ...running, stoppedAt }));
       releaseScreen();
       renderRunning();
+      document.getElementById('longKeepBtn').focus(); // the focused Stop button is now hidden
       return;
     }
     finishStop(running, stoppedAt);
@@ -1481,15 +1563,20 @@
     return todayEntries.find(e => e.id === id) || histEntries.find(e => e.id === id) || null;
   }
 
-  // Start (to the second), length in seconds (blank = not recorded) -> the two times to store.
-  // Shows the toast and returns null when the input can't be used. keepStartIso is
-  // the entry's current start: left as it is when the field wasn't touched.
-  function readTimes(timeValue, secondsText, keepStartIso) {
+  // Start (a date-time to the minute plus whole seconds 0-59 in their own field, because iOS
+  // Safari's picker has no seconds), length in seconds (blank = not recorded) -> the two times
+  // to store. Shows the toast and returns null when the input can't be used. keepStartIso is
+  // the entry's current start: kept as it is, milliseconds and all, when neither field changed.
+  function readTimes(timeValue, startSecText, secondsText, keepStartIso) {
     if (!timeValue) { showError('Pick a date and time.'); return null; }
+    const sec = String(startSecText).trim();
+    if (!/^\d{1,2}$/.test(sec) || Number(sec) > 59) { showError('Type the seconds as a whole number from 0 to 59.'); return null; }
     let occurredAt = keepStartIso;
-    if (!keepStartIso || timeValue !== toLocalInputValue(keepStartIso)) {
+    if (!keepStartIso || timeValue !== toLocalMinuteValue(keepStartIso)
+        || Number(sec) !== new Date(keepStartIso).getSeconds()) {
       const when = new Date(timeValue); // datetime-local values are read as local time
       if (isNaN(when)) { showError('That date and time is not valid.'); return null; }
+      when.setSeconds(Number(sec), 0);
       if (when.getTime() > Date.now() + 60000) { showError("That time is in the future."); return null; }
       occurredAt = when.toISOString();
     }
@@ -1507,7 +1594,7 @@
     const entry = ref ? todayEntries.find(e => e.client_ref === ref) : findEntry(id);
     if (!entry) return;
 
-    const times = readTimes(row.querySelector('.entry-time-input').value,
+    const times = readTimes(row.querySelector('.entry-time-input').value, row.querySelector('.entry-sec-input').value,
       row.querySelector('.entry-length-input').value, entry.occurred_at);
     if (!times) return;
     const note = row.querySelector('.entry-note-input').value.trim().slice(0, NOTE_MAX) || null;
@@ -1531,11 +1618,12 @@
     if (error) { showError("Couldn't save the change. Try again."); return; }
 
     editingId = null;
-    todayEntries = todayEntries.filter(e => e.id !== id);
-    if (data.counter_id === activeId && localDayKey(data.occurred_at) === todayKey) {
-      todayEntries.push(data);
-      sortNewestFirst(todayEntries);
-    }
+    // savedToday is what every later mergeToday() rebuilds from: change it there.
+    savedToday = savedToday.filter(e => e.id !== id);
+    if (data.counter_id === activeId && localDayKey(data.occurred_at) === todayKey) savedToday.push(data);
+    // A copy still waiting on a lost reply would be upserted over this edit: the database has it.
+    if (data.client_ref) setUnsaved(getUnsaved().filter(r => r.client_ref !== data.client_ref));
+    mergeToday();
     renderToday();
     if (currentTab === 'history') fetchHistory();
   }
@@ -1543,7 +1631,7 @@
   // "Add one I missed": same path as Stop, so it is kept on the phone until saved.
   async function addMissed() {
     if (activeId === null) return;
-    const times = readTimes(document.getElementById('missedStart').value,
+    const times = readTimes(document.getElementById('missedStart').value, document.getElementById('missedStartSec').value,
       document.getElementById('missedSeconds').value, null);
     if (!times) return;
     const row = {
@@ -1558,7 +1646,9 @@
   }
 
   function openMissed() {
-    document.getElementById('missedStart').value = toLocalInputValue(Date.now() - 60000);
+    const start = new Date(Date.now() - 60000);
+    document.getElementById('missedStart').value = toLocalMinuteValue(start);
+    document.getElementById('missedStartSec').value = start.getSeconds();
     document.getElementById('missedSeconds').value = '';
     document.getElementById('missedNote').value = '';
     document.getElementById('missedPanel').hidden = false;
@@ -1572,12 +1662,17 @@
 
   async function deleteOccurrence(id) {
     if (!confirm('Delete this entry?')) return;
+    const ref = findEntry(id)?.client_ref;
     const { error } = await client.from('occurrences').delete().eq('id', id);
     if (error) { showError("Couldn't delete it. Try again."); return; }
 
-    todayEntries = todayEntries.filter(e => e.id !== id);
-    histEntries  = histEntries.filter(e => e.id !== id);
+    // savedToday is what every later mergeToday() rebuilds from: remove it there.
+    savedToday  = savedToday.filter(e => e.id !== id);
+    histEntries = histEntries.filter(e => e.id !== id);
+    // A copy still waiting on a lost reply would be re-sent and bring it back.
+    if (ref) setUnsaved(getUnsaved().filter(r => r.client_ref !== ref));
     if (editingId === id) editingId = null;
+    mergeToday();
     renderToday();
     if (currentTab === 'history') renderHistory();
   }
@@ -1808,8 +1903,12 @@
       return `
         <div class="entry-item" data-id="${e._unsaved ? '' : id}" data-ref="${ref}">
           <div class="entry-edit-fields">
-            <input type="datetime-local" step="1" class="text-input entry-time-input" aria-label="Date and time"
-              value="${toLocalInputValue(e.occurred_at)}" max="${toLocalInputValue(new Date())}">
+            <div class="start-row">
+              <input type="datetime-local" class="text-input entry-time-input" aria-label="Date and time"
+                value="${toLocalMinuteValue(e.occurred_at)}" max="${toLocalMinuteValue(new Date())}">
+              <input type="number" class="text-input entry-sec-input" min="0" max="59" step="1" inputmode="numeric"
+                aria-label="Seconds" value="${new Date(e.occurred_at).getSeconds()}">
+            </div>
             <input type="text" inputmode="decimal" class="text-input entry-length-input" aria-label="Length in seconds"
               placeholder="Length in seconds (optional)" value="${len === null ? '' : len / 1000}">
             <input type="text" class="text-input entry-note-input" aria-label="Note" maxlength="${NOTE_MAX}"
@@ -1823,15 +1922,20 @@
     }
     const len = lengthMs(e);
     const gap = prevStart ? ` · ${formatDuration(new Date(e.occurred_at) - new Date(prevStart))} after the previous` : '';
+    // In flight: not failed, and not editable until it lands (an edit would race the save).
+    const inFlight = e._unsaved && saving.has(e.client_ref);
+    const tag = !e._unsaved ? ''
+      : inFlight ? '<span class="unsaved-tag saving">Saving…</span>' : '<span class="unsaved-tag">Not saved</span>';
     return `
-      <div class="entry-item${e._unsaved ? ' unsaved' : ''}" data-id="${e._unsaved ? '' : id}" data-ref="${ref}">
+      <div class="entry-item${e._unsaved ? ' unsaved' : ''}${inFlight ? ' saving' : ''}" data-id="${e._unsaved ? '' : id}" data-ref="${ref}">
         <div class="entry-main">
-          <div class="entry-time">${formatTimeSec(e.occurred_at)}${e._unsaved ? '<span class="unsaved-tag">Not saved</span>' : ''}</div>
+          <div class="entry-time">${formatTimeSec(e.occurred_at)}${tag}</div>
           <div class="entry-note">${len === null ? 'length not recorded' : `lasted ${formatDuration(len)}`}${gap}</div>
           ${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ''}
         </div>
         <div class="entry-actions">
-          ${e._unsaved
+          ${inFlight ? ''
+            : e._unsaved
             ? `<button class="icon-btn" data-action="edit-entry" data-ref="${ref}" aria-label="Edit entry">✎</button>
                <button class="btn primary" data-action="retry-unsaved">Retry</button>`
             : `<button class="icon-btn" data-action="edit-entry" data-id="${id}" aria-label="Edit entry">✎</button>
@@ -1911,19 +2015,39 @@
     const list = document.getElementById('entriesList');
     if (!c) { list.innerHTML = ''; return; }
     if (todayState === 'loading') { list.innerHTML = LOADING_HTML; return; }
-    if (todayState === 'error') { list.innerHTML = errorHTML("Couldn't load today's entries.", 'retry-today'); return; }
+    const earlier = earlierUnsavedHTML();
+    if (todayState === 'error') {
+      // Nothing has loaded: the rows kept on this phone still show, each with its Retry.
+      list.innerHTML = earlier + errorHTML("Couldn't load today's entries.", 'retry-today')
+        + todayEntries.map(e => entryRowHTML(e, null)).join('');
+      return;
+    }
 
     if (todayEntries.length === 0) {
-      list.innerHTML = `
+      list.innerHTML = earlier + `
         <div class="empty-state">
-          <div class="empty-text">Nothing yet today.<br>Tap the button each time it happens.</div>
+          <div class="empty-text">Nothing yet today.<br>Press Start when it begins.</div>
         </div>`;
       return;
     }
 
-    list.innerHTML = summaryCardHTML(summarize(todayEntries), { title: "Today's summary", copy: true })
+    list.innerHTML = earlier + summaryCardHTML(summarize(todayEntries), { title: "Today's summary", copy: true })
       + `<div class="section-label">Today</div>` + todayEntries.map((e, i) => entryRowHTML(e,
       i + 1 < todayEntries.length ? todayEntries[i + 1].occurred_at : lastStartBeforeToday)).join('');
+  }
+
+  // This counter's unsaved rows from another day: Today's list can't show them, so one line
+  // with a Retry keeps them from being invisible (and re-added as a duplicate).
+  function earlierUnsavedHTML() {
+    const rows = getUnsaved().filter(r => r.counter_id === activeId && localDayKey(r.occurred_at) !== todayKey);
+    if (!rows.length) return '';
+    return `
+      <div class="panel-card earlier-unsaved">
+        <div class="entry-note">${rows.length} from an earlier day not saved yet</div>
+        ${rows.some(r => saving.has(r.client_ref))
+          ? '<span class="unsaved-tag saving">Saving…</span>'
+          : '<button class="btn primary" data-action="retry-unsaved">Retry</button>'}
+      </div>`;
   }
 
   async function copySummary(btn) {
@@ -1958,6 +2082,9 @@
     const id = el.dataset.id ? Number(el.dataset.id) : null;
 
     switch (el.dataset.action) {
+      // Click, not touchstart: a swipe that starts on the button scrolls and cancels the click.
+      // touch-action: manipulation (body) removes the tap delay.
+      case 'start-stop':     pressStartStop(); break;
       case 'select-counter': if (id !== activeId) setActive(id); break;
       case 'open-new':       panel = panel === 'new' ? null : 'new'; renderCounterBar(); renderPanel(); focusNameInput(); break;
       case 'open-rename':    panel = 'rename'; renderCounterBar(); renderPanel(); focusNameInput(); showTab('today'); break;
@@ -2001,7 +2128,7 @@
       return;
     }
     const row = t.closest && t.closest('.entry-item');
-    if (row && (t.classList.contains('entry-time-input') || t.classList.contains('entry-length-input') || t.classList.contains('entry-note-input'))) {
+    if (row && ['entry-time-input', 'entry-sec-input', 'entry-length-input', 'entry-note-input'].some(c => t.classList.contains(c))) {
       if (e.key === 'Enter')  { e.preventDefault(); saveOccurrence(row.dataset.id ? Number(row.dataset.id) : null, row); }
       if (e.key === 'Escape') cancelEdit();
     }
@@ -2013,22 +2140,6 @@
       if (input) { input.focus(); input.select(); }
     });
   }
-
-  // Start/Stop: react on touchstart so the recorded time is the moment of the tap,
-  // and skip the click that follows it.
-  const startStopBtn = document.getElementById('startStopBtn');
-  let touchHandled = false;
-
-  startStopBtn.addEventListener('touchstart', e => {
-    e.preventDefault();
-    touchHandled = true;
-    pressStartStop();
-  }, { passive: false });
-
-  startStopBtn.addEventListener('click', () => {
-    if (touchHandled) { touchHandled = false; return; }
-    pressStartStop();
-  });
 
   // Another tab started, stopped or saved one.
   window.addEventListener('storage', e => {
@@ -2087,6 +2198,7 @@
     try {
       const before = activeId;
       if (!(await loadCounters())) return;
+      retryUnsaved(); // a save that failed while the phone seemed online (weak signal, server error)
       if (activeId !== before) { setActive(activeId); return; }
       renderCounterBar();
       renderPanel();
@@ -2099,7 +2211,8 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
-    if (getRunning()) holdScreenAwake(); // the browser drops it when hidden
+    const r = getRunning();
+    if (r && !r.stoppedAt) holdScreenAwake(); // the browser drops it when hidden; not while asking keep-or-type
     refreshIfIdle();
   });
   setInterval(() => { if (document.visibilityState === 'visible') refreshIfIdle(); }, 30000);
