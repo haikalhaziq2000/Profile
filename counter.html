@@ -254,82 +254,152 @@
       overflow-wrap: anywhere;
     }
 
-    .glow-ring {
-      position: relative;
-      width: 200px;
-      height: 200px;
+    /* ── Timer and Start/Stop ── */
+    .timer {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .timer-clock {
+      font-family: 'DM Serif Display', serif;
+      font-size: 56px;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted2);
+      transition: color 0.2s ease;
+    }
+
+    .timer.running .timer-clock { color: var(--rose); }
+
+    .timer-label {
+      font-size: 11px;
+      color: var(--muted2);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-top: 6px;
+    }
+
+    .start-stop {
+      width: 100%;
+      max-width: 340px;
       display: flex;
-      align-items: center;
-      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
     }
 
-    .glow-ring::before {
-      content: '';
-      position: absolute;
-      inset: -28px;
-      border-radius: 50%;
-      background: radial-gradient(circle, var(--rose-glow) 0%, transparent 68%);
-      opacity: 0;
-      transition: opacity 0.4s ease;
-      pointer-events: none;
-    }
-
-    .glow-ring.lit::before { opacity: 1; }
-
-    .counter-btn {
-      width: 180px;
-      height: 180px;
-      border-radius: 50%;
+    .start-stop-btn {
+      width: 100%;
+      height: 76px;
+      border-radius: 16px;
       border: 1px solid var(--rose);
       background: var(--rose-soft);
+      color: var(--rose);
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
       cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-      overflow: hidden;
-      transition: background 0.2s ease, transform 0.1s ease;
       -webkit-appearance: none;
       appearance: none;
       user-select: none;
+      transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
     }
 
-    .counter-btn:active { transform: scale(0.95); }
+    .start-stop-btn:active { transform: scale(0.98); }
 
-    .btn-plus {
-      font-size: 64px;
-      font-weight: 300;
+    .start-stop-btn.running {
+      background: var(--rose);
+      color: var(--bg);
+    }
+
+    .cancel-btn {
+      align-self: center;
+      background: transparent;
+      border: none;
+      color: var(--muted2);
+      font-size: 13px;
+      text-decoration: underline;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+
+    .cancel-btn[hidden], .still-running[hidden], .long-stop[hidden], .missed-panel[hidden] { display: none; }
+
+    .still-running {
+      margin-top: 10px;
+      font-size: 13px;
       color: var(--rose);
-      line-height: 1;
-      pointer-events: none;
+      text-align: center;
     }
 
-    .ripple {
-      position: absolute;
-      border-radius: 50%;
-      background: rgba(232, 116, 138, 0.25);
-      animation: rippleOut 0.55s ease-out forwards;
-      pointer-events: none;
-      transform: scale(0);
+    .long-stop {
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface);
+      border: 1px solid var(--rose);
+      border-radius: 16px;
+      padding: 16px;
     }
 
-    @keyframes rippleOut {
-      to { transform: scale(2.8); opacity: 0; }
+    .long-stop-text {
+      font-size: 14px;
+      line-height: 1.5;
+      margin-bottom: 12px;
     }
+
+    .long-stop-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .long-stop-row .text-input { flex: 1; }
+
+    .missed-panel {
+      width: 100%;
+      max-width: 340px;
+      margin: 8px 0 0;
+    }
+
+    .missed-label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted2);
+      margin: 10px 0 4px;
+    }
+
+    .missed-panel .missed-label:first-of-type { margin-top: 0; }
 
     .note-input {
-      margin-top: 22px;
-      max-width: 320px;
+      margin-top: 16px;
+      max-width: 340px;
       font-size: 16px;
     }
 
-    .tap-hint {
-      margin-top: 10px;
+    .unsaved-tag {
+      display: inline-block;
       font-size: 10px;
-      color: var(--muted);
-      letter-spacing: 0.1em;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
-      text-align: center;
+      color: var(--bg);
+      background: var(--rose);
+      border-radius: 6px;
+      padding: 2px 6px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .entry-item.unsaved { border-color: var(--rose); }
+    /* In flight: not failed, so no rose. */
+    .unsaved-tag.saving { background: var(--muted); }
+    .entry-item.unsaved.saving { border-color: var(--border); }
+
+    /* "1 from an earlier day not saved yet · Retry" at the top of Today. */
+    .earlier-unsaved {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-color: var(--rose);
     }
 
     /* ── Entry list ── */
@@ -399,7 +469,13 @@
       font-size: 16px;
     }
 
-    .entry-edit-fields .text-input:first-child { border-color: var(--rose); }
+    .entry-edit-fields > .text-input:first-child,
+    .entry-edit-fields .start-row .text-input { border-color: var(--rose); }
+
+    /* Start = minute-precision date-time + whole seconds: iOS Safari's picker has no seconds. */
+    .start-row { display: flex; gap: 6px; }
+    .start-row input[type="datetime-local"] { flex: 1; min-width: 0; }
+    .start-row input[type="number"] { flex: none; width: 3.2em; text-align: center; }
 
     .entry-actions {
       display: flex;
@@ -661,6 +737,21 @@
       line-height: 1.2;
     }
 
+    .summary-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .summary-head .section-label { padding: 0; }
+
+    .summary-note {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
     .dist-label {
       font-size: 9px;
       color: var(--muted);
@@ -759,14 +850,43 @@
             <button class="icon-btn small" data-action="open-rename" aria-label="Rename or delete this counter">✎</button>
           </div>
         </div>
-        <div class="glow-ring" id="glowRing">
-          <button class="counter-btn" id="counterBtn" aria-label="Add one">
-            <span class="btn-plus">+</span>
-          </button>
+        <div class="timer" id="timer">
+          <div class="timer-clock" id="timerClock">0:00</div>
+          <div class="timer-label" id="timerLabel">no entries yet</div>
         </div>
+        <div class="start-stop" id="startStopArea">
+          <button class="start-stop-btn" id="startStopBtn" data-action="start-stop">Start</button>
+          <button class="cancel-btn" id="cancelBtn" data-action="cancel-occurrence" hidden>Cancel (don't save)</button>
+        </div>
+        <div class="long-stop" id="longStopPanel" hidden>
+          <div class="long-stop-text" id="longStopText"></div>
+          <div class="long-stop-row">
+            <button class="btn primary" id="longKeepBtn" data-action="long-keep">Keep</button>
+            <input type="number" class="text-input" id="longStopSeconds" min="0" max="86400" step="0.1"
+              inputmode="decimal" placeholder="Real length (s)" aria-label="Real length in seconds">
+            <button class="btn" data-action="long-save">Save</button>
+          </div>
+        </div>
+        <p class="still-running" id="stillRunning" hidden>Still running? Tap Stop when it ends.</p>
         <input type="text" class="text-input note-input" id="noteInput" maxlength="500"
-          placeholder="Note for the next one (optional)" aria-label="Note for the next entry" enterkeyhint="done">
-        <p class="tap-hint">tap each time it happens</p>
+          placeholder="Note for this one (optional)" aria-label="Note for this occurrence" enterkeyhint="done">
+        <button class="cancel-btn" id="missedLink" data-action="open-missed">Add one I missed</button>
+        <div class="panel-card missed-panel" id="missedPanel" hidden>
+          <label class="missed-label" for="missedStart">When it started</label>
+          <div class="start-row">
+            <input type="datetime-local" class="text-input" id="missedStart">
+            <input type="number" class="text-input" id="missedStartSec" min="0" max="59" step="1"
+              inputmode="numeric" aria-label="Seconds" placeholder="s">
+          </div>
+          <label class="missed-label" for="missedSeconds">How long it lasted, in seconds (optional)</label>
+          <input type="text" class="text-input" id="missedSeconds" inputmode="decimal" placeholder="e.g. 4.5">
+          <label class="missed-label" for="missedNote">Note (optional)</label>
+          <input type="text" class="text-input" id="missedNote" maxlength="500" enterkeyhint="done">
+          <div class="btn-row">
+            <button class="btn primary" data-action="add-missed">Add</button>
+            <button class="btn" data-action="close-missed">Cancel</button>
+          </div>
+        </div>
       </div>
 
       <div class="entries-list" id="entriesList">
@@ -823,7 +943,8 @@
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVsbWV3aWdwZWJ3d3N3amRlaXRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5MjY3ODcsImV4cCI6MjA4ODUwMjc4N30.wLo7V4cmuJwng4xWbZvzhCgLVhO860oSnIl9yt_EB1w';
 
   // Shared key: every device that opens this page sees the same counters.
-  function getSessionKey() { return 'my-counters'; }
+  // Test runs set localStorage.counter_space to keep their rows apart from real data.
+  function getSessionKey() { return localStorage.getItem('counter_space') || 'my-counters'; }
 
   const ACTIVE_KEY = 'counter_active_id'; // which counter this device last used
   const NOTE_MAX   = 500;
@@ -836,8 +957,11 @@
   let todayEntries = [];
   let todayState   = 'loading';   // 'loading' | 'ready' | 'error'
   let histEntries  = [];
-  let pending      = {};          // counterId -> taps still being saved
+  let savedToday   = [];          // today's rows from the database (todayEntries adds unsaved ones)
+  let todayLoadedFor = null;      // "counterId day" savedToday was last loaded for; a failed refresh keeps it
+  let lastStartBeforeToday = null; // start of the newest occurrence before today
   let editingId    = null;
+  let editingRef   = null; // client_ref of the unsaved row being edited (it has no id yet)
   let panel        = null;        // null | 'new' | 'rename'
   let busy         = false;       // a counter create/rename/delete is in flight
   let currentTab   = 'today';
@@ -865,8 +989,10 @@
 
   function toLocalInputValue(d) {
     d = new Date(d);
-    return `${localDayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return `${localDayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
+  // The start fields' date-time: to the minute (seconds have their own field, see readTimes).
+  function toLocalMinuteValue(d) { return toLocalInputValue(d).slice(0, 16); }
 
   function formatTime(d) {
     return new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
@@ -886,14 +1012,95 @@
     };
   }
 
-  function formatInterval(min) {
-    if (min === null) return '—';
-    if (min < 60) return `${min} min`;
-    return `${Math.floor(min / 60)}h ${min % 60}m`;
-  }
-
   function sortNewestFirst(list) {
     return list.sort((a, b) => new Date(b.occurred_at) - new Date(a.occurred_at));
+  }
+
+  // ── Timing and summary maths ──
+  function lengthMs(entry) {
+    return entry.ended_at ? new Date(entry.ended_at) - new Date(entry.occurred_at) : null;
+  }
+
+  // Under a minute: seconds to one decimal (6.3s). Then 2m 14s, then 1h 3m.
+  function formatDuration(ms) {
+    const tenths = Math.round(ms / 100);
+    if (tenths < 600) return `${tenths / 10}s`;
+    const totalSec = Math.round(ms / 1000);
+    if (totalSec < 3600) return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`;
+    const totalMin = Math.round(ms / 60000);
+    return `${Math.floor(totalMin / 60)}h ${totalMin % 60}m`;
+  }
+
+  // Stopwatch style: 0:07, 12:05, 1:02:03.
+  function formatClock(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
+  function formatTimeSec(d) {
+    return new Date(d).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  }
+
+  // Lengths come only from entries with an end. Intervals are start-to-start,
+  // and only between entries on the same local day, so an overnight gap never
+  // skews a day's figures.
+  function summarize(entries) {
+    const sorted = [...entries].sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+    const lengths = [];
+    let longestMs = null;
+    let longestAt = null;
+    for (const e of sorted) {
+      const len = lengthMs(e);
+      if (len === null) continue;
+      lengths.push(len);
+      if (longestMs === null || len > longestMs) { longestMs = len; longestAt = e.occurred_at; }
+    }
+
+    const intervals = [];
+    for (let i = 1; i < sorted.length; i++) {
+      if (localDayKey(sorted[i].occurred_at) !== localDayKey(sorted[i - 1].occurred_at)) continue;
+      intervals.push(new Date(sorted[i].occurred_at) - new Date(sorted[i - 1].occurred_at));
+    }
+
+    const mean = list => list.length ? list.reduce((s, v) => s + v, 0) / list.length : null;
+    return {
+      count: sorted.length,
+      measured: lengths.length,
+      unmeasured: sorted.length - lengths.length,
+      totalMs: lengths.reduce((s, v) => s + v, 0),
+      avgMs: mean(lengths),
+      longestMs,
+      longestAt,
+      avgIntervalMs: mean(intervals),
+      shortestIntervalMs: intervals.length ? Math.min(...intervals) : null,
+      first: sorted.length ? new Date(sorted[0].occurred_at) : null,
+      last: sorted.length ? new Date(sorted[sorted.length - 1].occurred_at) : null,
+    };
+  }
+
+  // Plain text for pasting into a message to a doctor; same labels as the card.
+  function summaryText(name, dayKey, s) {
+    const d = new Date(dayKey + 'T00:00:00');
+    const date = `${d.toLocaleDateString('en-US', { weekday: 'long' })}, ${d.getDate()} `
+      + `${d.toLocaleDateString('en-US', { month: 'long' })} ${d.getFullYear()}`;
+    const dur = ms => ms === null ? '—' : formatDuration(ms);
+    const time = t => t === null ? '—' : formatTimeSec(t);
+    const lines = [
+      `${name}: ${date}`,
+      `Count: ${s.count}`,
+      `Total time: ${s.measured ? formatDuration(s.totalMs) : '—'}`,
+      `Average length: ${dur(s.avgMs)}`,
+      `Longest: ${s.longestMs === null ? '—' : `${formatDuration(s.longestMs)} at ${formatTimeSec(s.longestAt)}`}`,
+      `Average interval: ${dur(s.avgIntervalMs)}`,
+      `Shortest interval: ${dur(s.shortestIntervalMs)}`,
+      `First: ${time(s.first)}`,
+      `Last: ${time(s.last)}`,
+    ];
+    if (s.unmeasured > 0) lines.push(`${s.unmeasured} without a recorded length (not in length figures)`);
+    return lines.join('\n');
   }
 
   function activeCounter() { return counters.find(c => c.id === activeId) || null; }
@@ -950,8 +1157,12 @@
     if (id === null) localStorage.removeItem(ACTIVE_KEY);
     else localStorage.setItem(ACTIVE_KEY, String(id));
     editingId = null;
+    editingRef = null;
     panel = null;
+    savedToday = [];
+    todayLoadedFor = null;
     todayEntries = [];
+    lastStartBeforeToday = null;
     todayState = 'loading';
     renderAll();
     fetchToday();
@@ -1020,7 +1231,7 @@
       return;
     }
     counters = counters.filter(x => x.id !== c.id);
-    delete pending[c.id];
+    if (getRunning()?.counterId === c.id) { localStorage.removeItem(RUNNING_KEY); releaseScreen(); }
     setActive(counters[0]?.id ?? null);
   }
 
@@ -1031,82 +1242,375 @@
     renderHeaderDate();
 
     const id = activeId;
-    if (id === null) { todayEntries = []; todayState = 'ready'; renderToday(); return; }
+    if (id === null) { savedToday = []; todayEntries = []; todayState = 'ready'; renderToday(); return; }
 
     const start = startOfDay(new Date());
+    const loadKey = `${id} ${todayKey}`;
     try {
-      const rows = await fetchAllRows(() => client
-        .from('occurrences')
-        .select('*')
-        .eq('counter_id', id)
-        .gte('occurred_at', start.toISOString())
-        .lt('occurred_at', addDays(start, 1).toISOString())
-        .order('occurred_at', { ascending: false }));
+      const [rows, prev] = await Promise.all([
+        fetchAllRows(() => client
+          .from('occurrences')
+          .select('*')
+          .eq('counter_id', id)
+          .gte('occurred_at', start.toISOString())
+          .lt('occurred_at', addDays(start, 1).toISOString())
+          .order('occurred_at', { ascending: false })),
+        client.from('occurrences').select('occurred_at').eq('counter_id', id)
+          .lt('occurred_at', start.toISOString()).order('occurred_at', { ascending: false }).limit(1),
+      ]);
+      if (prev.error) throw prev.error;
       if (token !== todayToken) return;
-      todayEntries = rows;
+      savedToday = rows;
+      todayLoadedFor = loadKey;
+      lastStartBeforeToday = prev.data[0]?.occurred_at ?? null;
+      mergeToday();
       todayState = 'ready';
     } catch (e) {
       if (token !== todayToken) return;
-      todayState = 'error';
+      // A failed refresh keeps the last good list if it is this counter's and this day's;
+      // the error card is only for when nothing has loaded yet.
+      if (todayLoadedFor === loadKey) todayState = 'ready';
+      else { savedToday = []; todayState = 'error'; }
+      mergeToday(); // unsaved rows show either way, so a Stop pressed now appears with its Retry
     }
     renderToday();
   }
 
-  async function addOccurrence() {
-    const id = activeId;
-    if (id === null || todayState !== 'ready') return;
+  // ── Timed occurrences ──
+  // The running one lives in localStorage so a reload or a second tab carries on.
+  // A finished one is written to the "unsaved" list before it is sent, and leaves
+  // that list only once the database has it: nothing is lost if a save fails.
+  const RUNNING_KEY = 'counter_running';   // { counterId, startedAt, stoppedAt? }
+  const UNSAVED_KEY = 'counter_unsaved';   // [ occurrence rows with client_ref ]
+  const LONG_MS     = 60000;               // "Still running?" and the keep-or-type check
+  const MAX_SECONDS = 86400;
 
-    const noteEl = document.getElementById('noteInput');
-    const note = noteEl.value.trim().slice(0, NOTE_MAX) || null;
-    noteEl.value = '';
+  function readJSON(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch (e) { return fallback; }
+  }
+  function getRunning() { return readJSON(RUNNING_KEY, null); }
+  function getUnsaved() { return readJSON(UNSAVED_KEY, []); }
+  function setUnsaved(list) {
+    if (list.length) localStorage.setItem(UNSAVED_KEY, JSON.stringify(list));
+    else localStorage.removeItem(UNSAVED_KEY);
+  }
 
-    pending[id] = (pending[id] || 0) + 1;
-    renderCount();
-    animateCounter();
+  // Saves in flight, by client_ref: those rows show "Saving…", with no edit and no Retry.
+  const saving = new Set();
 
-    const { data, error } = await client
-      .from('occurrences')
-      .insert({ session_key: getSessionKey(), counter_id: id, occurred_at: new Date().toISOString(), note })
-      .select()
-      .single();
+  // Same start, end and note. The database writes times in another format: compare instants.
+  function sameRow(a, b) {
+    const t = v => v ? new Date(v).getTime() : null;
+    return t(a.occurred_at) === t(b.occurred_at) && t(a.ended_at) === t(b.ended_at)
+      && (a.note ?? null) === (b.note ?? null);
+  }
 
-    pending[id] = Math.max(0, (pending[id] || 1) - 1);
+  function mergeToday() {
+    // A row the database already has (its reply was lost) must not show twice: drop it from
+    // the unsaved list for good, unless it was edited after it was sent. Then the edited copy
+    // shows in its place and stays unsaved, and the next send upserts it over the old one.
+    const savedByRef = new Map(savedToday.filter(r => r.client_ref).map(r => [r.client_ref, r]));
+    const all = getUnsaved();
+    const pending = all.filter(r => !savedByRef.has(r.client_ref) || !sameRow(r, savedByRef.get(r.client_ref)));
+    if (pending.length !== all.length) setUnsaved(pending);
+    const pendingRefs = new Set(pending.map(r => r.client_ref));
+    const unsaved = pending
+      .filter(r => r.counter_id === activeId && localDayKey(r.occurred_at) === todayKey)
+      .map(r => ({ ...r, _unsaved: true }));
+    todayEntries = sortNewestFirst([...savedToday.filter(r => !pendingRefs.has(r.client_ref)), ...unsaved]);
+    if (editingRef !== null && !unsaved.some(r => r.client_ref === editingRef)) editingRef = null;
+  }
 
-    if (error) {
-      // Give the note back so it isn't lost with the failed save.
-      if (note && id === activeId && !noteEl.value) noteEl.value = note;
-      showError("Couldn't save that one. Check your connection and tap again.");
-    } else if (id === activeId && localDayKey(data.occurred_at) === todayKey) {
-      todayEntries.push(data);
-      sortNewestFirst(todayEntries);
+  // Seconds typed by hand: 0 to a day, decimals allowed. Returns null if invalid.
+  function parseSeconds(text) {
+    const s = String(text).trim();
+    if (!/^(\d+(\.\d+)?|\.\d+)$/.test(s)) return null;
+    const n = Number(s);
+    return n <= MAX_SECONDS ? n : null;
+  }
+
+  // Upsert on client_ref: a re-send (after a lost reply, or of an edited copy) carries the
+  // latest local copy and still makes one row. Returns the database's row, or null.
+  async function saveRow(row) {
+    try {
+      const { data, error } = await client.from('occurrences')
+        .upsert(row, { onConflict: 'client_ref' }).select().single();
+      return error ? null : data;
+    } catch (e) {
+      return null;
     }
+  }
+
+  // A just-saved row joins today's list at once, so a refresh failing after it can't hide it.
+  function keepSaved(dbRow) {
+    if (dbRow.counter_id !== activeId || localDayKey(dbRow.occurred_at) !== todayKey) return;
+    savedToday = [...savedToday.filter(r => r.client_ref !== dbRow.client_ref), dbRow];
+  }
+
+  // The one way an unsaved row is sent (Stop, Add one I missed, every retry). Sends its latest
+  // local copy; it leaves the unsaved list only if it wasn't edited while in flight, and an
+  // edited copy is sent in turn. Returns true once the database has the latest copy.
+  async function sendUnsaved(ref) {
+    saving.add(ref);
     renderToday();
+    let ok = true;
+    while (true) {
+      const row = getUnsaved().find(r => r.client_ref === ref);
+      if (!row) break; // another tab, or a fetch, already found it saved
+      const saved = await saveRow(row);
+      if (!saved) { ok = false; break; }
+      const now = getUnsaved().find(r => r.client_ref === ref);
+      if (now && !sameRow(now, row)) continue; // edited while in flight: send the newer copy
+      setUnsaved(getUnsaved().filter(r => r.client_ref !== ref));
+      keepSaved(saved);
+      break;
+    }
+    saving.delete(ref);
+    // Failed: back from "Saving…" to "Not saved" with its Retry. Saved: the caller's fetchToday()
+    // redraws, and if that fetch fails the list kept by keepSaved() still has the row.
+    if (!ok) renderToday();
+    return ok;
+  }
+
+  async function commitRow(row) {
+    setUnsaved([...getUnsaved().filter(r => r.client_ref !== row.client_ref), row]);
+    mergeToday();
+    if (await sendUnsaved(row.client_ref)) {
+      // Today's list doesn't show another day's row: say where it went.
+      const day = localDayKey(row.occurred_at);
+      if (day !== todayKey) showError(`Added to ${new Date(day + 'T00:00:00')
+        .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`);
+      await fetchToday();
+    } else {
+      showError("Couldn't save it. It's kept on this phone; tap Retry.");
+    }
+  }
+
+  let retrying = false;
+  async function retryUnsaved(byHand = false) {
+    if (retrying || !getUnsaved().length) return;
+    retrying = true;
+    let failed = 0, saved = 0;
+    // By client_ref: each send reads that row's copy as it is then, so an edit made meanwhile is what goes.
+    for (const ref of getUnsaved().map(r => r.client_ref)) {
+      if (saving.has(ref)) continue; // its first save (commitRow) is still in flight
+      if (await sendUnsaved(ref)) saved++; else failed++;
+    }
+    retrying = false;
+    if (failed && byHand) showError("Still couldn't save. It stays on this phone; try again when you have signal.");
+    // Offline nothing saved: leave today's list alone so timing keeps working.
+    if (saved) await fetchToday();
+  }
+
+  let lastPressAt = 0;
+  function pressStartStop() {
+    const now = Date.now();
+    if (now - lastPressAt < 400) return; // a double tap must not start and instantly stop
+    lastPressAt = now;
+    if (followRunning()) return; // the running one is on another counter: show it first
+    if (getRunning()) stopOccurrence();
+    else startOccurrence();
+  }
+
+  // The running occurrence can belong to a counter other than the one on screen
+  // (another tab, the rename panel's redraw). Switch to its counter so the button
+  // never acts on a counter the user isn't looking at. Returns true if it switched.
+  function followRunning(reloaded = false) {
+    const r = getRunning();
+    if (!r || r.counterId === activeId) return false;
+    if (!counters.some(c => c.id === r.counterId)) {
+      if (!reloaded) { // maybe another tab made it: reload the list once before deciding it's gone
+        loadCounters().then(ok => { if (ok) followRunning(true); });
+        return true;
+      }
+      localStorage.removeItem(RUNNING_KEY); // its counter is gone: nothing to run
+      releaseScreen();
+      renderAll();
+      return true;
+    }
+    setActive(r.counterId);
+    return true;
+  }
+
+  function startOccurrence() {
+    // Starting reads nothing from today's list, so it works offline too.
+    if (activeId === null) return;
+    localStorage.setItem(RUNNING_KEY, JSON.stringify({ counterId: activeId, startedAt: new Date().toISOString() }));
+    holdScreenAwake();
+    renderRunning();
+  }
+
+  function stopOccurrence() {
+    const running = getRunning();
+    if (!running || running.stoppedAt) return;
+    const stoppedAt = new Date().toISOString();
+    if (new Date(stoppedAt) - new Date(running.startedAt) > LONG_MS) {
+      // Probably pressed late: keep the stop time and ask (survives a reload).
+      localStorage.setItem(RUNNING_KEY, JSON.stringify({ ...running, stoppedAt }));
+      releaseScreen();
+      renderRunning();
+      document.getElementById('longKeepBtn').focus(); // the focused Stop button is now hidden
+      return;
+    }
+    finishStop(running, stoppedAt);
+  }
+
+  function finishStop(running, endedAtIso) {
+    const noteEl = document.getElementById('noteInput');
+    const row = {
+      client_ref: crypto.randomUUID(),
+      session_key: getSessionKey(),
+      counter_id: running.counterId,
+      occurred_at: running.startedAt,
+      ended_at: endedAtIso,
+      note: noteEl.value.trim().slice(0, NOTE_MAX) || null,
+    };
+    commitRow(row); // puts it in the unsaved list before anything else
+    noteEl.value = '';
+    localStorage.removeItem(RUNNING_KEY);
+    releaseScreen();
+    renderRunning();
+  }
+
+  function keepLongStop() {
+    const r = getRunning();
+    if (r && r.stoppedAt) finishStop(r, r.stoppedAt);
+  }
+
+  function saveLongStop() {
+    const r = getRunning();
+    if (!r || !r.stoppedAt) return;
+    const seconds = parseSeconds(document.getElementById('longStopSeconds').value);
+    if (seconds === null) { showError('Type the length in seconds, from 0 to 86400.'); return; }
+    document.getElementById('longStopSeconds').value = '';
+    finishStop(r, new Date(new Date(r.startedAt).getTime() + Math.round(seconds * 1000)).toISOString());
+  }
+
+  function cancelOccurrence() {
+    localStorage.removeItem(RUNNING_KEY);
+    releaseScreen();
+    renderRunning();
+  }
+
+  let wakeLock = null;
+  async function holdScreenAwake() {
+    if (!('wakeLock' in navigator) || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } catch (e) {
+      // Refused or unsupported: the timer still works, the screen may just lock.
+    }
+  }
+  function releaseScreen() {
+    if (wakeLock) wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+
+  function latestStart() {
+    return todayEntries.length ? todayEntries[0].occurred_at : lastStartBeforeToday;
+  }
+
+  // Redrawn from the clock every 250 ms, never by counting ticks.
+  function tick() {
+    // Midnight: load the new day. Not held back by "idle" (the date must change even with an
+    // input focused), but an open edit form would be wiped by the redraw, so it waits: the
+    // next tick after the edit closes or saves does it, because todayKey is still the old day.
+    if (client && editingId === null && editingRef === null && localDayKey(new Date()) !== todayKey) {
+      fetchToday();
+      if (currentTab === 'history') fetchHistory();
+    }
+    const r = getRunning();
+    const clock = document.getElementById('timerClock');
+    const label = document.getElementById('timerLabel');
+    const still = document.getElementById('stillRunning');
+    if (r && r.counterId === activeId && !r.stoppedAt) {
+      const ms = Date.now() - new Date(r.startedAt);
+      clock.textContent = formatClock(ms);
+      label.textContent = 'this one so far';
+      still.hidden = ms <= LONG_MS;
+    } else {
+      still.hidden = true;
+      const last = latestStart();
+      clock.textContent = last ? formatClock(Date.now() - new Date(last)) : '0:00';
+      label.textContent = last ? 'since the last one started' : 'no entries yet';
+    }
+  }
+
+  function renderRunning() {
+    const r = getRunning();
+    const mine = !!r && r.counterId === activeId;
+    const asking = mine && !!r.stoppedAt;
+    const btn = document.getElementById('startStopBtn');
+    btn.textContent = mine ? 'Stop' : 'Start';
+    btn.classList.toggle('running', mine);
+    btn.hidden = asking;
+    // Hidden while asking: it would slide into the Stop button's place and a double tap could discard the run.
+    document.getElementById('cancelBtn').hidden = !mine || asking;
+    document.getElementById('timer').classList.toggle('running', mine && !asking);
+    document.getElementById('longStopPanel').hidden = !asking;
+    if (asking) {
+      document.getElementById('longStopText').textContent =
+        `That ran ${formatDuration(new Date(r.stoppedAt) - new Date(r.startedAt))}. Keep that, or type how long it really lasted.`;
+    }
+    // Only one occurrence at a time: other counters wait until Stop or Cancel.
+    document.querySelectorAll('[data-action="select-counter"], [data-action="open-new"]')
+      .forEach(b => { b.disabled = !!r; });
+    tick();
   }
 
   function findEntry(id) {
     return todayEntries.find(e => e.id === id) || histEntries.find(e => e.id === id) || null;
   }
 
+  // Start (a date-time to the minute plus whole seconds 0-59 in their own field, because iOS
+  // Safari's picker has no seconds), length in seconds (blank = not recorded) -> the two times
+  // to store. Shows the toast and returns null when the input can't be used. keepStartIso is
+  // the entry's current start: kept as it is, milliseconds and all, when neither field changed.
+  function readTimes(timeValue, startSecText, secondsText, keepStartIso) {
+    if (!timeValue) { showError('Pick a date and time.'); return null; }
+    const sec = String(startSecText).trim();
+    if (!/^\d{1,2}$/.test(sec) || Number(sec) > 59) { showError('Type the seconds as a whole number from 0 to 59.'); return null; }
+    let occurredAt = keepStartIso;
+    if (!keepStartIso || timeValue !== toLocalMinuteValue(keepStartIso)
+        || Number(sec) !== new Date(keepStartIso).getSeconds()) {
+      const when = new Date(timeValue); // datetime-local values are read as local time
+      if (isNaN(when)) { showError('That date and time is not valid.'); return null; }
+      when.setSeconds(Number(sec), 0);
+      if (when.getTime() > Date.now() + 60000) { showError("That time is in the future."); return null; }
+      occurredAt = when.toISOString();
+    }
+    let endedAt = null;
+    if (secondsText.trim() !== '') {
+      const seconds = parseSeconds(secondsText);
+      if (seconds === null) { showError('Type the length in seconds, from 0 to 86400.'); return null; }
+      endedAt = new Date(new Date(occurredAt).getTime() + Math.round(seconds * 1000)).toISOString();
+    }
+    return { occurred_at: occurredAt, ended_at: endedAt };
+  }
+
   async function saveOccurrence(id, row) {
-    const entry = findEntry(id);
+    const ref = row.dataset.ref || null; // an unsaved row is found by client_ref
+    const entry = ref ? todayEntries.find(e => e.client_ref === ref) : findEntry(id);
     if (!entry) return;
 
-    const timeValue = row.querySelector('.entry-time-input').value;
+    const times = readTimes(row.querySelector('.entry-time-input').value, row.querySelector('.entry-sec-input').value,
+      row.querySelector('.entry-length-input').value, entry.occurred_at);
+    if (!times) return;
     const note = row.querySelector('.entry-note-input').value.trim().slice(0, NOTE_MAX) || null;
-    if (!timeValue) { showError('Pick a date and time.'); return; }
 
-    // The input has minute precision; keep the original seconds if the time wasn't changed.
-    let occurredAt = entry.occurred_at;
-    if (timeValue !== toLocalInputValue(entry.occurred_at)) {
-      const when = new Date(timeValue); // datetime-local values are read as local time
-      if (isNaN(when)) { showError('That date and time is not valid.'); return; }
-      if (when.getTime() > Date.now() + 60000) { showError("That time is in the future."); return; }
-      occurredAt = when.toISOString();
+    if (ref) {
+      // Not in the database yet: change the saved-on-this-phone copy.
+      setUnsaved(getUnsaved().map(r => r.client_ref === ref ? { ...r, ...times, note } : r));
+      editingRef = null;
+      mergeToday();
+      renderToday();
+      return;
     }
 
     const { data, error } = await client
       .from('occurrences')
-      .update({ occurred_at: occurredAt, note })
+      .update({ ...times, note })
       .eq('id', id)
       .select()
       .single();
@@ -1114,39 +1618,79 @@
     if (error) { showError("Couldn't save the change. Try again."); return; }
 
     editingId = null;
-    todayEntries = todayEntries.filter(e => e.id !== id);
-    if (data.counter_id === activeId && localDayKey(data.occurred_at) === todayKey) {
-      todayEntries.push(data);
-      sortNewestFirst(todayEntries);
-    }
+    // savedToday is what every later mergeToday() rebuilds from: change it there.
+    savedToday = savedToday.filter(e => e.id !== id);
+    if (data.counter_id === activeId && localDayKey(data.occurred_at) === todayKey) savedToday.push(data);
+    // A copy still waiting on a lost reply would be upserted over this edit: the database has it.
+    if (data.client_ref) setUnsaved(getUnsaved().filter(r => r.client_ref !== data.client_ref));
+    mergeToday();
     renderToday();
     if (currentTab === 'history') fetchHistory();
   }
 
+  // "Add one I missed": same path as Stop, so it is kept on the phone until saved.
+  async function addMissed() {
+    if (activeId === null) return;
+    const times = readTimes(document.getElementById('missedStart').value, document.getElementById('missedStartSec').value,
+      document.getElementById('missedSeconds').value, null);
+    if (!times) return;
+    const row = {
+      client_ref: crypto.randomUUID(),
+      session_key: getSessionKey(),
+      counter_id: activeId,
+      ...times,
+      note: document.getElementById('missedNote').value.trim().slice(0, NOTE_MAX) || null,
+    };
+    closeMissed();
+    await commitRow(row);
+  }
+
+  function openMissed() {
+    const start = new Date(Date.now() - 60000);
+    document.getElementById('missedStart').value = toLocalMinuteValue(start);
+    document.getElementById('missedStartSec').value = start.getSeconds();
+    document.getElementById('missedSeconds').value = '';
+    document.getElementById('missedNote').value = '';
+    document.getElementById('missedPanel').hidden = false;
+    document.getElementById('missedLink').hidden = true;
+  }
+
+  function closeMissed() {
+    document.getElementById('missedPanel').hidden = true;
+    document.getElementById('missedLink').hidden = false;
+  }
+
   async function deleteOccurrence(id) {
     if (!confirm('Delete this entry?')) return;
+    const ref = findEntry(id)?.client_ref;
     const { error } = await client.from('occurrences').delete().eq('id', id);
     if (error) { showError("Couldn't delete it. Try again."); return; }
 
-    todayEntries = todayEntries.filter(e => e.id !== id);
-    histEntries  = histEntries.filter(e => e.id !== id);
+    // savedToday is what every later mergeToday() rebuilds from: remove it there.
+    savedToday  = savedToday.filter(e => e.id !== id);
+    histEntries = histEntries.filter(e => e.id !== id);
+    // A copy still waiting on a lost reply would be re-sent and bring it back.
+    if (ref) setUnsaved(getUnsaved().filter(r => r.client_ref !== ref));
     if (editingId === id) editingId = null;
+    mergeToday();
     renderToday();
     if (currentTab === 'history') renderHistory();
   }
 
-  function startEdit(id) {
-    editingId = id;
+  function startEdit(id, ref) {
+    editingId = ref ? null : id;
+    editingRef = ref || null;
     renderToday();
     if (currentTab === 'history') renderHistory();
     requestAnimationFrame(() => {
-      const input = document.querySelector(`.tab-panel.active .entry-item[data-id="${id}"] .entry-time-input`);
+      const input = document.querySelector('.tab-panel.active .entry-item .entry-time-input');
       if (input) input.focus();
     });
   }
 
   function cancelEdit() {
     editingId = null;
+    editingRef = null;
     renderToday();
     if (currentTab === 'history') renderHistory();
   }
@@ -1212,26 +1756,36 @@
     }, {});
   }
 
-  function calcKPIs(entries) {
-    const times = entries.map(e => new Date(e.occurred_at)).sort((a, b) => a - b);
-    const intervals = times.slice(1).map((t, i) => (t - times[i]) / 60000);
-    const avgMin = intervals.length
-      ? Math.round(intervals.reduce((s, v) => s + v, 0) / intervals.length)
-      : null;
-
+  // Per-hour counts for the by-hour bar and "Most active hour"; every other figure is in summarize().
+  function hourStats(entries) {
     const hourCounts = Array(24).fill(0);
-    times.forEach(t => hourCounts[t.getHours()]++);
+    entries.forEach(e => hourCounts[new Date(e.occurred_at).getHours()]++);
     const maxCount = Math.max(...hourCounts);
+    return { busiestHr: hourCounts.indexOf(maxCount), hourCounts, maxCount };
+  }
 
-    return {
-      total: entries.length,
-      first: times[0],
-      last: times[times.length - 1],
-      avgMin,
-      busiestHr: hourCounts.indexOf(maxCount),
-      hourCounts,
-      maxCount,
-    };
+  // The eight tiles, same labels and words as summaryText. copy: Today's card has a Copy button.
+  function summaryCardHTML(s, { title, copy }) {
+    const dur = ms => ms === null ? '—' : formatDuration(ms);
+    const tiles = [
+      ['Count', s.count],
+      ['Total time', s.measured ? formatDuration(s.totalMs) : '—'],
+      ['Average length', dur(s.avgMs)],
+      ['Longest', s.longestMs === null ? '—' : `${formatDuration(s.longestMs)} at ${formatTimeSec(s.longestAt)}`],
+      ['Average interval', dur(s.avgIntervalMs)],
+      ['Shortest interval', dur(s.shortestIntervalMs)],
+      ['First', s.first === null ? '—' : formatTimeSec(s.first)],
+      ['Last', s.last === null ? '—' : formatTimeSec(s.last)],
+    ].map(([label, value]) => `
+        <div class="kpi-item"><div class="kpi-label">${label}</div><div class="kpi-value">${esc(value)}</div></div>`).join('');
+    const head = title || copy ? `
+      <div class="summary-head">
+        <div class="section-label">${esc(title || '')}</div>
+        ${copy ? '<button class="btn" data-action="copy-summary">Copy</button>' : ''}
+      </div>` : '';
+    const note = s.unmeasured > 0
+      ? `<div class="summary-note">${s.unmeasured} without a recorded length (not in length figures)</div>` : '';
+    return `<div class="summary-card${title ? ' panel-card' : ''}">${head}<div class="kpi-grid">${tiles}</div>${note}</div>`;
   }
 
   function hourBarHTML(kpi) {
@@ -1248,22 +1802,33 @@
   }
 
   function renderAggCard(grouped, days, name) {
-    const kpi = calcKPIs(days.flatMap(d => grouped[d]));
+    const all = days.flatMap(d => grouped[d]);
+    const kpi = hourStats(all);
+    const sum = summarize(all);
+    const dur = ms => ms === null ? '—' : formatDuration(ms);
     const busiestDay = days.reduce((best, d) => grouped[d].length > grouped[best].length ? d : best, days[0]);
 
     return `
       <div class="agg-card">
         <div class="agg-title">${esc(name)} · ${days.length} days</div>
-        <div class="agg-total">${kpi.total}</div>
+        <div class="agg-total">${sum.count}</div>
         <div class="agg-total-label">in total</div>
         <div class="kpi-grid">
           <div class="kpi-item">
             <div class="kpi-label">Avg per active day</div>
-            <div class="kpi-value">${Math.round(kpi.total / days.length)}</div>
+            <div class="kpi-value">${Math.round(sum.count / days.length)}</div>
           </div>
           <div class="kpi-item">
             <div class="kpi-label">Avg gap</div>
-            <div class="kpi-value">${formatInterval(kpi.avgMin)}</div>
+            <div class="kpi-value">${dur(sum.avgIntervalMs)}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Average length</div>
+            <div class="kpi-value">${dur(sum.avgMs)}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Longest</div>
+            <div class="kpi-value" style="font-size:13px;line-height:1.3">${sum.longestMs === null ? '—' : `${formatDuration(sum.longestMs)} at ${formatTimeSec(sum.longestAt)}`}</div>
           </div>
           <div class="kpi-item">
             <div class="kpi-label">Most active hour</div>
@@ -1291,9 +1856,15 @@
       return;
     }
 
+    // Each entry's previous one is the next-older entry among those loaded.
+    const prevInHistory = new Map();
+    const loaded = sortNewestFirst([...histEntries]);
+    loaded.forEach((e, i) => { if (i + 1 < loaded.length) prevInHistory.set(e.id, loaded[i + 1].occurred_at); });
+
     const cards = days.map(day => {
       const entries = sortNewestFirst([...grouped[day]]);
-      const kpi = calcKPIs(entries);
+      const kpi = hourStats(entries);
+      const sum = summarize(entries);
       const { dayName, full } = formatDateParts(day);
       const open = entries.some(e => e.id === editingId) ? ' open' : '';
 
@@ -1305,20 +1876,15 @@
               <div class="day-date-sub">${full}</div>
             </div>
             <div class="day-total-wrap">
-              <div class="day-total">${kpi.total}</div>
+              <div class="day-total">${sum.count}</div>
               <div class="day-total-label">times</div>
             </div>
           </div>
-          <div class="kpi-grid">
-            <div class="kpi-item"><div class="kpi-label">First</div><div class="kpi-value">${formatTime(kpi.first)}</div></div>
-            <div class="kpi-item"><div class="kpi-label">Last</div><div class="kpi-value">${formatTime(kpi.last)}</div></div>
-            <div class="kpi-item"><div class="kpi-label">Avg gap</div><div class="kpi-value">${formatInterval(kpi.avgMin)}</div></div>
-            <div class="kpi-item"><div class="kpi-label">Most active</div><div class="kpi-value">${formatHourLabel(kpi.busiestHr)}</div></div>
-          </div>
+          ${summaryCardHTML(sum, { copy: false })}
           ${hourBarHTML(kpi)}
           <details class="day-entries"${open}>
-            <summary>${kpi.total === 1 ? 'Show 1 entry' : `Show all ${kpi.total} entries`}</summary>
-            ${entries.map(entryRowHTML).join('')}
+            <summary>${sum.count === 1 ? 'Show 1 entry' : `Show all ${sum.count} entries`}</summary>
+            ${entries.map(e => entryRowHTML(e, prevInHistory.get(e.id) ?? null)).join('')}
           </details>
         </div>`;
     }).join('');
@@ -1327,32 +1893,53 @@
   }
 
   // ── Rendering ──
-  function entryRowHTML(e) {
+  // prevStart: the start of the occurrence just before this one, or null.
+  function entryRowHTML(e, prevStart) {
     const id = Number(e.id);
-    if (id === editingId) {
+    const ref = e._unsaved ? esc(e.client_ref) : '';
+    const editing = e._unsaved ? e.client_ref === editingRef : id === editingId;
+    if (editing) {
+      const len = lengthMs(e);
       return `
-        <div class="entry-item" data-id="${id}">
+        <div class="entry-item" data-id="${e._unsaved ? '' : id}" data-ref="${ref}">
           <div class="entry-edit-fields">
-            <input type="datetime-local" class="text-input entry-time-input" aria-label="Date and time"
-              value="${toLocalInputValue(e.occurred_at)}" max="${toLocalInputValue(new Date())}">
+            <div class="start-row">
+              <input type="datetime-local" class="text-input entry-time-input" aria-label="Date and time"
+                value="${toLocalMinuteValue(e.occurred_at)}" max="${toLocalMinuteValue(new Date())}">
+              <input type="number" class="text-input entry-sec-input" min="0" max="59" step="1" inputmode="numeric"
+                aria-label="Seconds" value="${new Date(e.occurred_at).getSeconds()}">
+            </div>
+            <input type="text" inputmode="decimal" class="text-input entry-length-input" aria-label="Length in seconds"
+              placeholder="Length in seconds (optional)" value="${len === null ? '' : len / 1000}">
             <input type="text" class="text-input entry-note-input" aria-label="Note" maxlength="${NOTE_MAX}"
               placeholder="Note (optional)" value="${esc(e.note)}">
           </div>
           <div class="entry-actions">
-            <button class="icon-btn save" data-action="save-entry" data-id="${id}" aria-label="Save changes">✓</button>
+            <button class="icon-btn save" data-action="save-entry" data-id="${e._unsaved ? '' : id}" aria-label="Save changes">✓</button>
             <button class="icon-btn" data-action="cancel-edit" aria-label="Cancel editing">×</button>
           </div>
         </div>`;
     }
+    const len = lengthMs(e);
+    const gap = prevStart ? ` · ${formatDuration(new Date(e.occurred_at) - new Date(prevStart))} after the previous` : '';
+    // In flight: not failed, and not editable until it lands (an edit would race the save).
+    const inFlight = e._unsaved && saving.has(e.client_ref);
+    const tag = !e._unsaved ? ''
+      : inFlight ? '<span class="unsaved-tag saving">Saving…</span>' : '<span class="unsaved-tag">Not saved</span>';
     return `
-      <div class="entry-item" data-id="${id}">
+      <div class="entry-item${e._unsaved ? ' unsaved' : ''}${inFlight ? ' saving' : ''}" data-id="${e._unsaved ? '' : id}" data-ref="${ref}">
         <div class="entry-main">
-          <div class="entry-time">${formatTime(e.occurred_at)}</div>
+          <div class="entry-time">${formatTimeSec(e.occurred_at)}${tag}</div>
+          <div class="entry-note">${len === null ? 'length not recorded' : `lasted ${formatDuration(len)}`}${gap}</div>
           ${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ''}
         </div>
         <div class="entry-actions">
-          <button class="icon-btn" data-action="edit-entry" data-id="${id}" aria-label="Edit entry">✎</button>
-          <button class="icon-btn" data-action="delete-entry" data-id="${id}" aria-label="Delete entry">×</button>
+          ${inFlight ? ''
+            : e._unsaved
+            ? `<button class="icon-btn" data-action="edit-entry" data-ref="${ref}" aria-label="Edit entry">✎</button>
+               <button class="btn primary" data-action="retry-unsaved">Retry</button>`
+            : `<button class="icon-btn" data-action="edit-entry" data-id="${id}" aria-label="Edit entry">✎</button>
+               <button class="icon-btn" data-action="delete-entry" data-id="${id}" aria-label="Delete entry">×</button>`}
         </div>
       </div>`;
   }
@@ -1365,10 +1952,11 @@
   function renderCounterBar() {
     const bar = document.getElementById('counterBar');
     if (!counters.length) { bar.innerHTML = ''; return; }
+    const lock = getRunning() ? ' disabled' : ''; // one occurrence at a time: every redraw keeps the lock
     bar.innerHTML = counters.map(c => `
       <button class="chip ${c.id === activeId ? 'active' : ''}" data-action="select-counter" data-id="${Number(c.id)}"
-        aria-pressed="${c.id === activeId}">${esc(c.name)}</button>`).join('')
-      + `<button class="chip add ${panel === 'new' ? 'active' : ''}" data-action="open-new" aria-label="New counter">+ New</button>`;
+        aria-pressed="${c.id === activeId}"${lock}>${esc(c.name)}</button>`).join('')
+      + `<button class="chip add ${panel === 'new' ? 'active' : ''}" data-action="open-new" aria-label="New counter"${lock}>+ New</button>`;
   }
 
   function renderPanel() {
@@ -1413,9 +2001,8 @@
   function renderCount() {
     const c = activeCounter();
     const numEl = document.getElementById('countNumber');
-    numEl.textContent = todayState === 'ready' ? todayEntries.length + (pending[activeId] || 0) : '—';
+    numEl.textContent = todayState === 'ready' ? todayEntries.length : '—';
     document.getElementById('countLabel').textContent = c ? `${c.name} today` : 'today';
-    document.getElementById('counterBtn').setAttribute('aria-label', c ? `Add one to ${c.name}` : 'Add one');
   }
 
   function renderToday() {
@@ -1423,21 +2010,55 @@
     document.getElementById('headerTitle').textContent = c ? c.name : 'Counter';
     document.getElementById('counterSection').hidden = !c;
     renderCount();
+    renderRunning();
 
     const list = document.getElementById('entriesList');
     if (!c) { list.innerHTML = ''; return; }
     if (todayState === 'loading') { list.innerHTML = LOADING_HTML; return; }
-    if (todayState === 'error') { list.innerHTML = errorHTML("Couldn't load today's entries.", 'retry-today'); return; }
+    const earlier = earlierUnsavedHTML();
+    if (todayState === 'error') {
+      // Nothing has loaded: the rows kept on this phone still show, each with its Retry.
+      list.innerHTML = earlier + errorHTML("Couldn't load today's entries.", 'retry-today')
+        + todayEntries.map(e => entryRowHTML(e, null)).join('');
+      return;
+    }
 
     if (todayEntries.length === 0) {
-      list.innerHTML = `
+      list.innerHTML = earlier + `
         <div class="empty-state">
-          <div class="empty-text">Nothing yet today.<br>Tap the button each time it happens.</div>
+          <div class="empty-text">Nothing yet today.<br>Press Start when it begins.</div>
         </div>`;
       return;
     }
 
-    list.innerHTML = `<div class="section-label">Today</div>` + todayEntries.map(entryRowHTML).join('');
+    list.innerHTML = earlier + summaryCardHTML(summarize(todayEntries), { title: "Today's summary", copy: true })
+      + `<div class="section-label">Today</div>` + todayEntries.map((e, i) => entryRowHTML(e,
+      i + 1 < todayEntries.length ? todayEntries[i + 1].occurred_at : lastStartBeforeToday)).join('');
+  }
+
+  // This counter's unsaved rows from another day: Today's list can't show them, so one line
+  // with a Retry keeps them from being invisible (and re-added as a duplicate).
+  function earlierUnsavedHTML() {
+    const rows = getUnsaved().filter(r => r.counter_id === activeId && localDayKey(r.occurred_at) !== todayKey);
+    if (!rows.length) return '';
+    return `
+      <div class="panel-card earlier-unsaved">
+        <div class="entry-note">${rows.length} from an earlier day not saved yet</div>
+        ${rows.some(r => saving.has(r.client_ref))
+          ? '<span class="unsaved-tag saving">Saving…</span>'
+          : '<button class="btn primary" data-action="retry-unsaved">Retry</button>'}
+      </div>`;
+  }
+
+  async function copySummary(btn) {
+    const text = summaryText(activeCounter().name, todayKey, summarize(todayEntries));
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied';
+      setTimeout(() => { if (btn.isConnected) btn.textContent = 'Copy'; }, 1500);
+    } catch {
+      prompt('Copy this summary:', text);
+    }
   }
 
   function renderAll() {
@@ -1454,32 +2075,6 @@
     );
   }
 
-  // ── Animations ──
-  function animateCounter() {
-    const numEl = document.getElementById('countNumber');
-    const ring  = document.getElementById('glowRing');
-    numEl.classList.add('bump');
-    ring.classList.add('lit');
-    setTimeout(() => numEl.classList.remove('bump'), 280);
-    setTimeout(() => ring.classList.remove('lit'), 500);
-  }
-
-  function spawnRipple(e) {
-    const btn  = document.getElementById('counterBtn');
-    const rect = btn.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height);
-    const point = e.touches ? e.touches[0] : e;
-    // Keyboard clicks have no pointer position; ripple from the centre.
-    const x = point.clientX ? point.clientX - rect.left : rect.width / 2;
-    const y = point.clientY ? point.clientY - rect.top  : rect.height / 2;
-
-    const ripple = document.createElement('span');
-    ripple.className = 'ripple';
-    ripple.style.cssText = `width:${size}px;height:${size}px;left:${x - size / 2}px;top:${y - size / 2}px;`;
-    btn.appendChild(ripple);
-    setTimeout(() => ripple.remove(), 560);
-  }
-
   // ── Events ──
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-action]');
@@ -1487,6 +2082,9 @@
     const id = el.dataset.id ? Number(el.dataset.id) : null;
 
     switch (el.dataset.action) {
+      // Click, not touchstart: a swipe that starts on the button scrolls and cancels the click.
+      // touch-action: manipulation (body) removes the tap delay.
+      case 'start-stop':     pressStartStop(); break;
       case 'select-counter': if (id !== activeId) setActive(id); break;
       case 'open-new':       panel = panel === 'new' ? null : 'new'; renderCounterBar(); renderPanel(); focusNameInput(); break;
       case 'open-rename':    panel = 'rename'; renderCounterBar(); renderPanel(); focusNameInput(); showTab('today'); break;
@@ -1494,13 +2092,21 @@
       case 'create-counter': createCounter(); break;
       case 'rename-counter': renameCounter(); break;
       case 'delete-counter': deleteCounter(); break;
-      case 'edit-entry':     startEdit(id); break;
+      case 'edit-entry':     startEdit(id, el.dataset.ref); break;
       case 'cancel-edit':    cancelEdit(); break;
       case 'save-entry':     saveOccurrence(id, el.closest('.entry-item')); break;
+      case 'open-missed':    openMissed(); break;
+      case 'copy-summary':   copySummary(el); break;
+      case 'close-missed':   closeMissed(); break;
+      case 'add-missed':     addMissed(); break;
       case 'delete-entry':   deleteOccurrence(id); break;
       case 'retry-today':    todayState = 'loading'; renderToday(); fetchToday(); break;
       case 'retry-history':  fetchHistory(); break;
       case 'retry-start':    start(); break;
+      case 'cancel-occurrence': cancelOccurrence(); break;
+      case 'long-keep':      keepLongStop(); break;
+      case 'long-save':      saveLongStop(); break;
+      case 'retry-unsaved':  retryUnsaved(true); break;
     }
   });
 
@@ -1513,13 +2119,17 @@
     }
     if (t.id === 'noteInput' && e.key === 'Enter') {
       e.preventDefault();
-      spawnRipple({});
-      addOccurrence();
+      t.blur(); // the note is saved with the occurrence when Stop is pressed
+      return;
+    }
+    if (t.id === 'longStopSeconds' && e.key === 'Enter') {
+      e.preventDefault();
+      saveLongStop();
       return;
     }
     const row = t.closest && t.closest('.entry-item');
-    if (row && (t.classList.contains('entry-time-input') || t.classList.contains('entry-note-input'))) {
-      if (e.key === 'Enter')  { e.preventDefault(); saveOccurrence(Number(row.dataset.id), row); }
+    if (row && ['entry-time-input', 'entry-sec-input', 'entry-length-input', 'entry-note-input'].some(c => t.classList.contains(c))) {
+      if (e.key === 'Enter')  { e.preventDefault(); saveOccurrence(row.dataset.id ? Number(row.dataset.id) : null, row); }
       if (e.key === 'Escape') cancelEdit();
     }
   });
@@ -1531,22 +2141,16 @@
     });
   }
 
-  // Big button: react on touchstart for instant feedback, and skip the click that follows it.
-  const counterBtn = document.getElementById('counterBtn');
-  let touchHandled = false;
-
-  counterBtn.addEventListener('touchstart', e => {
-    e.preventDefault();
-    touchHandled = true;
-    spawnRipple(e);
-    addOccurrence();
-  }, { passive: false });
-
-  counterBtn.addEventListener('click', e => {
-    if (touchHandled) { touchHandled = false; return; }
-    spawnRipple(e);
-    addOccurrence();
+  // Another tab started, stopped or saved one.
+  window.addEventListener('storage', e => {
+    if (e.key !== RUNNING_KEY && e.key !== UNSAVED_KEY) return;
+    if (e.key === RUNNING_KEY && followRunning()) return;
+    if (e.key === UNSAVED_KEY) mergeToday();
+    renderToday();
+    renderRunning();
   });
+
+  window.addEventListener('online', () => retryUnsaved());
 
   // History filters
   document.getElementById('filterChips').addEventListener('click', e => {
@@ -1583,16 +2187,35 @@
   });
 
   // Coming back to the page (another device may have added entries, or the day changed).
-  document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible' || !client || editingId !== null || busy) return;
-    const before = activeId;
-    if (!(await loadCounters())) return;
-    if (activeId !== before) { setActive(activeId); return; }
-    renderCounterBar();
-    renderPanel();
-    fetchToday();
-    if (currentTab === 'history') fetchHistory();
+  // The one refresh path: on coming back to the page and every 30 s while it is visible.
+  // Skipped whenever redrawing could wipe something the user is typing or a save in flight.
+  let refreshing = false;
+  async function refreshIfIdle() {
+    const typing = document.activeElement && document.activeElement.matches('input, textarea, select');
+    if (!client || refreshing || busy || editingId !== null || editingRef !== null || panel !== null
+        || !document.getElementById('missedPanel').hidden || typing) return;
+    refreshing = true;
+    try {
+      const before = activeId;
+      if (!(await loadCounters())) return;
+      retryUnsaved(); // a save that failed while the phone seemed online (weak signal, server error)
+      if (activeId !== before) { setActive(activeId); return; }
+      renderCounterBar();
+      renderPanel();
+      fetchToday();
+      if (currentTab === 'history') fetchHistory();
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const r = getRunning();
+    if (r && !r.stoppedAt) holdScreenAwake(); // the browser drops it when hidden; not while asking keep-or-type
+    refreshIfIdle();
   });
+  setInterval(() => { if (document.visibilityState === 'visible') refreshIfIdle(); }, 30000);
 
   // ── Start ──
   async function start() {
@@ -1603,12 +2226,25 @@
     document.getElementById('entriesList').innerHTML = LOADING_HTML;
 
     if (!(await loadCounters())) { renderStartupError(); return; }
+
+    // A reload mid-occurrence goes back to the counter it was started on.
+    const running = getRunning();
+    if (running && counters.some(c => c.id === running.counterId)) {
+      activeId = running.counterId;
+      localStorage.setItem(ACTIVE_KEY, String(activeId));
+      if (!running.stoppedAt) holdScreenAwake();
+    } else if (running) {
+      localStorage.removeItem(RUNNING_KEY); // its counter was deleted
+    }
+
     todayState = 'loading';
     renderAll();
     if (!counters.length) focusNameInput();
-    fetchToday();
+    await fetchToday();
+    retryUnsaved();
   }
 
+  setInterval(tick, 250);
   start();
 </script>
 
