@@ -1183,6 +1183,7 @@
 
     /* meds timeline dot */
     .timeline-dot.med { background: #d9a441; }
+    .timeline-dot.bath { background: #5bbfb5; }
 
     /* datetime-local edit picker (feed/diaper/meds) — takes its own row */
     .list-item.editing { flex-wrap: wrap; }
@@ -1347,10 +1348,19 @@
           <input type="text" class="notes-input" id="diaperNotes" placeholder="Add a note (optional)..." maxlength="200">
           <button class="log-btn" id="logDiaperBtn">Log Diaper Change</button>
         </div>
+        <div class="bath-log" style="margin-top:16px;padding:14px 8px 0;border-top:1px solid var(--border);">
+          <div class="section-label" style="padding:0 0 8px;">Bath time 🛁</div>
+          <input type="text" class="notes-input" id="bathNotes" placeholder="Bath note (optional)..." maxlength="200">
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted2);margin:10px 2px;cursor:pointer;">
+            <input type="checkbox" id="bathAlsoDiaper" checked style="width:16px;height:16px;accent-color:var(--rose);"> Also log a diaper change
+          </label>
+          <button class="log-btn" id="logBathBtn" style="background:var(--surface2);border:1px solid var(--rose);color:var(--rose);">🛁 Log Bath</button>
+        </div>
       </div>
       <div class="diaper-list" id="diaperList">
         <div class="loading"><span></span><span></span><span></span></div>
       </div>
+      <div class="bath-list" id="bathList" style="padding:0 16px 16px;"></div>
     </div>
 
     <!-- Meds tab -->
@@ -1363,6 +1373,7 @@
       <div class="med-list" id="medsTodayList"></div>
       <div class="med-list" id="medsActiveList"></div>
       <div class="med-list" id="medsFinishedList"></div>
+      <div class="sickness-wrap" id="sicknessWrap" style="padding:0 16px 16px;"></div>
     </div>
 
     <!-- Trends tab -->
@@ -1423,7 +1434,7 @@
         <rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(45 12 12)"/>
         <path d="M8.5 8.5l7 7"/>
       </svg>
-      Meds
+      Health
     </button>
     <button class="tab-btn" data-tab="trends">
       <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1463,6 +1474,8 @@
   let isAdding      = false;
   let editingFeedId   = null;
   let editingDiaperId = null;
+  let todayBaths      = [];
+  let editingBathId   = null;
   let lastChangedAt   = null;
   let countdownInterval = null;
   let trendsFilter  = { mode: 'all', from: null, to: null };
@@ -1700,7 +1713,7 @@
       btn.classList.add('active');
       document.querySelector(`.tab-panel[data-tab="${btn.dataset.tab}"]`).classList.add('active');
       if (btn.dataset.tab === 'trends') fetchTrends();
-      if (btn.dataset.tab === 'meds') fetchMeds();
+      if (btn.dataset.tab === 'meds') { fetchMeds(); fetchSickness(); }
       if (btn.dataset.tab === 'helena') fetchHelena();
     });
   });
@@ -2100,6 +2113,117 @@
     }).join('');
 
     list.innerHTML = `<div class="section-label">${babyName()}'s diaper changes today ♡</div>` + items;
+  }
+
+  // ══════════════════════════════════
+  // BATH (Diaper tab)
+  // ══════════════════════════════════
+  async function fetchTodayBaths() {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const { data } = await client
+      .from('baths')
+      .select('*')
+      .eq('session_key', getSessionKey())
+      .gte('bathed_at', start.toISOString())
+      .order('bathed_at', { ascending: false });
+    todayBaths = data || [];
+    renderBathList();
+  }
+
+  async function logBath() {
+    if (isAdding) return;
+    isAdding = true;
+    const notesEl = document.getElementById('bathNotes');
+    const notes = notesEl.value.trim() || null;
+    const alsoDiaper = document.getElementById('bathAlsoDiaper').checked;
+
+    const { data, error } = await client
+      .from('baths')
+      .insert({ bathed_at: new Date().toISOString(), notes, session_key: getSessionKey() })
+      .select().single();
+
+    if (!error && data) {
+      todayBaths.unshift(data);
+      notesEl.value = '';
+      // "if the baby showers, the diaper will surely be changed"
+      if (alsoDiaper) {
+        const { data: dc, error: dcErr } = await client
+          .from('diaper_changes')
+          .insert({ diaper_type: 'wet', notes: 'After bath', changed_at: data.bathed_at, session_key: getSessionKey() })
+          .select().single();
+        if (!dcErr && dc) {
+          todayDiapers.unshift(dc);
+          lastChangedAt = dc.changed_at;
+          startCountdown();
+          renderDiaperTab();
+        }
+      }
+      renderBathList();
+    }
+    isAdding = false;
+  }
+
+  document.getElementById('logBathBtn').addEventListener('click', logBath);
+
+  async function deleteBath(id) {
+    const { error } = await client.from('baths').delete().eq('id', id);
+    if (!error) {
+      todayBaths = todayBaths.filter(b => b.id !== id);
+      if (editingBathId === id) editingBathId = null;
+      renderBathList();
+    }
+  }
+  function editBath(id) {
+    editingBathId = id;
+    renderBathList();
+    requestAnimationFrame(() => { const i = document.getElementById(`edit-bath-time-${id}`); if (i) i.focus(); });
+  }
+  function cancelBathEdit() { editingBathId = null; renderBathList(); }
+  async function saveBath(id) {
+    const timeInput = document.getElementById(`edit-bath-time-${id}`);
+    const notesInput = document.getElementById(`edit-bath-notes-${id}`);
+    if (!timeInput) return;
+    const bath = todayBaths.find(b => b.id === id); if (!bath) return;
+    const newTs = dtLocalToISO(timeInput.value);
+    const newNotes = notesInput ? (notesInput.value.trim() || null) : bath.notes;
+    const { error } = await client.from('baths').update({ bathed_at: newTs, notes: newNotes }).eq('id', id);
+    if (!error) {
+      bath.bathed_at = newTs; bath.notes = newNotes;
+      todayBaths.sort((a, b) => new Date(b.bathed_at) - new Date(a.bathed_at));
+      editingBathId = null; renderBathList();
+    }
+  }
+
+  function renderBathList() {
+    const list = document.getElementById('bathList');
+    if (!list) return;
+    const today = localDayKey(new Date().toISOString());
+    const bathsToday = todayBaths.filter(b => localDayKey(b.bathed_at) === today);
+    if (bathsToday.length === 0) { list.innerHTML = ''; return; }
+    const items = bathsToday.map(b => {
+      if (b.id === editingBathId) {
+        return `
+        <div class="list-item editing" data-id="${b.id}">
+          <input type="datetime-local" class="edit-time-input edit-dt-input" id="edit-bath-time-${b.id}" value="${getLocalDateTimeValue(b.bathed_at)}"
+            onkeydown="if(event.key==='Enter')saveBath(${b.id});if(event.key==='Escape')cancelBathEdit()">
+          <input type="text" class="edit-notes-input" id="edit-bath-notes-${b.id}" value="${esc(b.notes || '')}" placeholder="Notes..." style="margin-left:6px;">
+          <div class="item-actions" style="margin-left:6px;">
+            <button class="item-btn save" onclick="saveBath(${b.id})" aria-label="Save">✓</button>
+            <button class="item-btn" onclick="cancelBathEdit()" aria-label="Cancel">×</button>
+          </div>
+        </div>`;
+      }
+      return `
+      <div class="list-item" data-id="${b.id}">
+        <div class="item-time">${formatTime(b.bathed_at)}</div>
+        <div class="item-detail">🛁 Bath${b.notes ? `<span class="item-notes">${esc(b.notes)}</span>` : ''}</div>
+        <div class="item-actions">
+          <button class="item-btn" onclick="editBath(${b.id})" aria-label="Edit">✎</button>
+          <button class="item-btn" onclick="deleteBath(${b.id})" aria-label="Delete">×</button>
+        </div>
+      </div>`;
+    }).join('');
+    list.innerHTML = `<div class="section-label">${babyName()}'s baths today 🛁</div>` + items;
   }
 
   // ══════════════════════════════════
@@ -2590,6 +2714,152 @@
   });
 
   // ══════════════════════════════════
+  // SICKNESS (Health tab)
+  // ══════════════════════════════════
+  const FEVER_C = 38.0;
+  let sicknesses = [];
+  let temperatures = [];
+  let sicknessFormOpen = false;
+
+  async function fetchSickness() {
+    const [sRes, tRes] = await Promise.all([
+      client.from('sicknesses').select('*').eq('session_key', getSessionKey()).order('started_on', { ascending: false }),
+      client.from('temperature_readings').select('*').eq('session_key', getSessionKey()).order('taken_at', { ascending: false }),
+    ]);
+    sicknesses = sRes.data || [];
+    temperatures = tRes.data || [];
+    renderSickness();
+  }
+
+  function daysSince(dateStr) {
+    const start = new Date(dateStr + 'T00:00:00');
+    const now = new Date();
+    return Math.max(0, Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - start) / 86400000));
+  }
+  function tempsFor(sicknessId) {
+    return temperatures.filter(t => t.sickness_id === sicknessId).sort((a, b) => new Date(b.taken_at) - new Date(a.taken_at));
+  }
+
+  function toggleSicknessForm() { sicknessFormOpen = !sicknessFormOpen; renderSickness(); }
+
+  async function addSickness() {
+    const name = document.getElementById('sicknessName').value.trim();
+    const startedOn = document.getElementById('sicknessStart').value;
+    const symptoms = document.getElementById('sicknessSymptoms').value.trim() || null;
+    if (!name || !startedOn) return;
+    const { data, error } = await client.from('sicknesses')
+      .insert({ name, started_on: startedOn, symptoms, session_key: getSessionKey() })
+      .select().single();
+    if (!error && data) { sicknesses.unshift(data); sicknessFormOpen = false; renderSickness(); }
+  }
+  async function recoverSickness(id) {
+    const today = localDayKey(new Date().toISOString());
+    const { error } = await client.from('sicknesses').update({ ended_on: today }).eq('id', id);
+    if (!error) { const s = sicknesses.find(x => x.id === id); if (s) s.ended_on = today; renderSickness(); }
+  }
+  async function deleteSickness(id) {
+    const { error } = await client.from('sicknesses').delete().eq('id', id);
+    if (!error) {
+      sicknesses = sicknesses.filter(s => s.id !== id);
+      temperatures.forEach(t => { if (t.sickness_id === id) t.sickness_id = null; });
+      renderSickness();
+    }
+  }
+  async function logTemperature(sicknessId) {
+    const inp = document.getElementById(sicknessId ? `tempInput-${sicknessId}` : 'tempInputGlobal');
+    if (!inp) return;
+    const v = parseFloat(inp.value);
+    if (isNaN(v) || v < 30 || v > 45) return;
+    const { data, error } = await client.from('temperature_readings')
+      .insert({ temp_c: v, sickness_id: sicknessId || null, taken_at: new Date().toISOString(), session_key: getSessionKey() })
+      .select().single();
+    if (!error && data) { temperatures.unshift(data); inp.value = ''; renderSickness(); }
+  }
+  async function deleteTemperature(id) {
+    const { error } = await client.from('temperature_readings').delete().eq('id', id);
+    if (!error) { temperatures = temperatures.filter(t => t.id !== id); renderSickness(); }
+  }
+
+  function renderSickness() {
+    const el = document.getElementById('sicknessWrap');
+    if (!el) return;
+    const active = sicknesses.filter(s => !s.ended_on);
+    const past = sicknesses.filter(s => s.ended_on);
+    let html = `<div class="section-label">Sickness 🤒</div>`;
+
+    if (active.length === 0) {
+      html += `<div class="empty-state" style="padding:18px 24px;"><div class="empty-icon">🌿</div><div class="empty-text">${babyName()} is well — no active illness.</div></div>`;
+    } else {
+      html += active.map(s => {
+        const temps = tempsFor(s.id);
+        const latest = temps[0];
+        const fever = latest && parseFloat(latest.temp_c) >= FEVER_C;
+        const days = daysSince(s.started_on);
+        const tempLog = temps.slice(0, 4).map(t =>
+          `<div class="meds-dose-log-item">🌡️ ${parseFloat(t.temp_c).toFixed(1)}°C · ${formatTime(t.taken_at)} <button class="item-btn" style="width:22px;height:22px;font-size:11px;margin-left:4px;" onclick="deleteTemperature(${t.id})" aria-label="Delete">×</button></div>`
+        ).join('');
+        return `
+        <div class="meds-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+            <div>
+              <div style="font-family:'DM Serif Display',serif;font-size:20px;color:var(--text);">${esc(s.name)}</div>
+              <div class="med-summary">sick ${days} day${days !== 1 ? 's' : ''} · since ${shortDateLabel(s.started_on)}</div>
+              ${s.symptoms ? `<div class="med-summary" style="color:var(--muted2);">${esc(s.symptoms)}</div>` : ''}
+            </div>
+            ${latest ? `<div style="text-align:right;flex-shrink:0;"><div style="font-family:'DM Serif Display',serif;font-size:24px;color:${fever ? '#e74c3c' : 'var(--text)'};">${parseFloat(latest.temp_c).toFixed(1)}°C</div>${fever ? '<div style="font-size:10px;color:#e74c3c;text-transform:uppercase;letter-spacing:.08em;">fever</div>' : ''}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+            <input type="number" id="tempInput-${s.id}" step="0.1" min="30" max="45" placeholder="°C" class="edit-oz-input" style="width:66px;">
+            <button class="item-btn" style="width:auto;padding:0 12px;" onclick="logTemperature(${s.id})">+ Temp</button>
+            <button class="item-btn" style="width:auto;padding:0 12px;" onclick="recoverSickness(${s.id})">Recovered</button>
+            <button class="item-btn" style="width:auto;padding:0 12px;" onclick="deleteSickness(${s.id})">Delete</button>
+          </div>
+          ${tempLog ? `<div class="meds-dose-log">${tempLog}</div>` : ''}
+        </div>`;
+      }).join('');
+    }
+
+    if (sicknessFormOpen) {
+      const today = localDayKey(new Date().toISOString());
+      html += `
+      <div class="meds-form" style="display:block;">
+        <input type="text" class="med-input" id="sicknessName" placeholder="Illness (e.g. Cold, Fever)" maxlength="80" style="margin-bottom:8px;">
+        <input type="date" class="med-input" id="sicknessStart" value="${today}" style="margin-bottom:8px;">
+        <input type="text" class="med-input" id="sicknessSymptoms" placeholder="Symptoms (optional)" maxlength="200" style="margin-bottom:8px;">
+        <div style="display:flex;gap:8px;">
+          <button class="log-btn" style="flex:1;" onclick="addSickness()">Add illness</button>
+          <button class="item-btn" style="width:auto;padding:0 14px;" onclick="toggleSicknessForm()">Cancel</button>
+        </div>
+      </div>`;
+    } else {
+      html += `<button class="meds-add-toggle" onclick="toggleSicknessForm()">+ Add illness</button>`;
+    }
+
+    html += `
+      <div style="display:flex;gap:8px;align-items:center;margin-top:12px;padding:0 2px;">
+        <span style="font-size:12px;color:var(--muted2);">Quick temp:</span>
+        <input type="number" id="tempInputGlobal" step="0.1" min="30" max="45" placeholder="°C" class="edit-oz-input" style="width:66px;">
+        <button class="item-btn" style="width:auto;padding:0 12px;" onclick="logTemperature(null)">Log</button>
+      </div>`;
+
+    if (past.length) {
+      html += `<div class="section-label" style="margin-top:16px;">Past illnesses</div>`;
+      html += past.map(s => `
+        <div class="list-item">
+          <div class="item-detail" style="margin-left:0;">
+            <span style="color:var(--text);">${esc(s.name)}</span>
+            <span class="item-notes">${shortDateLabel(s.started_on)} – ${shortDateLabel(s.ended_on)}</span>
+          </div>
+          <div class="item-actions">
+            <button class="item-btn" onclick="deleteSickness(${s.id})" aria-label="Delete">×</button>
+          </div>
+        </div>`).join('');
+    }
+
+    el.innerHTML = html;
+  }
+
+  // ══════════════════════════════════
   // TRENDS TAB
   // ══════════════════════════════════
 
@@ -2651,25 +2921,29 @@
     let feedQuery = client.from('feedings').select('*').eq('session_key', getSessionKey()).order('fed_at', { ascending: true });
     let diaperQuery = client.from('diaper_changes').select('*').eq('session_key', getSessionKey()).order('changed_at', { ascending: true });
     let medQuery = client.from('med_doses').select('*, medications(name)').eq('session_key', getSessionKey()).eq('status', 'given').order('given_at', { ascending: true });
+    let bathQuery = client.from('baths').select('*').eq('session_key', getSessionKey()).order('bathed_at', { ascending: true });
 
     if (from) {
       feedQuery = feedQuery.gte('fed_at', from);
       diaperQuery = diaperQuery.gte('changed_at', from);
       medQuery = medQuery.gte('given_at', from);
+      bathQuery = bathQuery.gte('bathed_at', from);
     }
     if (to) {
       feedQuery = feedQuery.lte('fed_at', to);
       diaperQuery = diaperQuery.lte('changed_at', to);
       medQuery = medQuery.lte('given_at', to);
+      bathQuery = bathQuery.lte('bathed_at', to);
     }
 
-    const [feedResult, diaperResult, medResult] = await Promise.all([feedQuery, diaperQuery, medQuery]);
+    const [feedResult, diaperResult, medResult, bathResult] = await Promise.all([feedQuery, diaperQuery, medQuery, bathQuery]);
     const feeds   = feedResult.data  || [];
     const diapers = diaperResult.data || [];
     const meds    = medResult.data || [];
+    const baths   = bathResult.data || [];
 
-    trendsData = { feeds, diapers, meds };
-    renderTrends(feeds, diapers, meds);
+    trendsData = { feeds, diapers, meds, baths };
+    renderTrends(feeds, diapers, meds, baths);
   }
 
   // ── Activity filter handler (delegated, rendered dynamically) ──
@@ -2683,7 +2957,8 @@
       if (filter === 'all') { el.style.display = ''; }
       else if (filter === 'feeds') { el.style.display = el.dataset.type === 'feed' ? '' : 'none'; }
       else if (filter === 'diapers') { el.style.display = el.dataset.type === 'diaper' ? '' : 'none'; }
-      else { el.style.display = el.dataset.type === 'med' ? '' : 'none'; }
+      else if (filter === 'meds') { el.style.display = el.dataset.type === 'med' ? '' : 'none'; }
+      else { el.style.display = el.dataset.type === 'bath' ? '' : 'none'; }
     });
   }
 
@@ -2691,7 +2966,7 @@
   function renderTrendsFromCache() {
     if (!trendsData) return;
     const f = activityFilter;
-    renderTrends(trendsData.feeds, trendsData.diapers, trendsData.meds);
+    renderTrends(trendsData.feeds, trendsData.diapers, trendsData.meds, trendsData.baths);
     if (f && f !== 'all') setActivityFilter(f);
   }
 
@@ -2802,6 +3077,10 @@
       return `<div class="timeline-entry" data-type="feed"><div class="timeline-dot feed"></div><div class="timeline-time">${formatTime(e.time)}</div>${card}</div>`;
     }
 
+    if (e.type === 'bath') {
+      return `<div class="timeline-entry" data-type="bath"><div class="timeline-dot bath"></div><div class="timeline-time">${formatTime(e.time)}</div><div class="timeline-card"><span class="timeline-card-text">🛁 Bath</span>${e.data.notes ? `<span class="timeline-card-notes">${esc(e.data.notes)}</span>` : ''}</div></div>`;
+    }
+
     if (e.type === 'med') {
       const units = ['mL', 'mg', 'drops', 'IU', 'tsp', 'tablet'];
       const card = editing
@@ -2863,11 +3142,12 @@
   }
 
   // ── Render trends ──
-  function renderTrends(feeds, diapers, meds) {
+  function renderTrends(feeds, diapers, meds, baths) {
     meds = meds || [];
+    baths = baths || [];
     const content = document.getElementById('trendsContent');
 
-    if (feeds.length === 0 && diapers.length === 0 && meds.length === 0) {
+    if (feeds.length === 0 && diapers.length === 0 && meds.length === 0 && baths.length === 0) {
       content.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">📊</div>
@@ -2880,7 +3160,8 @@
     const feedDays = new Set(feeds.map(f => localDayKey(f.fed_at)));
     const diaperDays = new Set(diapers.map(d => localDayKey(d.changed_at)));
     const medDays = new Set(meds.map(m => localDayKey(m.given_at)));
-    const allDays = new Set([...feedDays, ...diaperDays, ...medDays]);
+    const bathDays = new Set(baths.map(b => localDayKey(b.bathed_at)));
+    const allDays = new Set([...feedDays, ...diaperDays, ...medDays, ...bathDays]);
     const numDays = Math.max(allDays.size, 1);
 
     const totalOz = feeds.reduce((s, f) => s + parseFloat(f.amount_oz), 0);
@@ -2893,6 +3174,7 @@
     const avgFeedsDay = Math.round(feeds.length / numDays * 10) / 10;
     const avgDiapersDay = Math.round(diapers.length / numDays * 10) / 10;
     const avgMedsDay = Math.round(meds.length / numDays * 10) / 10;
+    const avgBathsDay = Math.round(baths.length / numDays * 10) / 10;
 
     let html = `
       <div class="kpi-card">
@@ -2917,6 +3199,10 @@
           <div class="kpi-item">
             <div class="kpi-label">Meds/day</div>
             <div class="kpi-value">${avgMedsDay}</div>
+          </div>
+          <div class="kpi-item">
+            <div class="kpi-label">Baths/day</div>
+            <div class="kpi-value">${avgBathsDay}</div>
           </div>
           <div class="kpi-item">
             <div class="kpi-label">Formula %</div>
@@ -2985,6 +3271,7 @@
         <button class="activity-chip" data-filter="feeds" onclick="setActivityFilter('feeds')">🍼 Feeds</button>
         <button class="activity-chip" data-filter="diapers" onclick="setActivityFilter('diapers')">🧷 Diapers</button>
         <button class="activity-chip" data-filter="meds" onclick="setActivityFilter('meds')">💊 Meds</button>
+        <button class="activity-chip" data-filter="baths" onclick="setActivityFilter('baths')">🛁 Baths</button>
       </div>`;
 
     // ── Timeline ──
@@ -2992,6 +3279,7 @@
       ...feeds.map(f => ({ type: 'feed', time: f.fed_at, data: f })),
       ...diapers.map(d => ({ type: 'diaper', time: d.changed_at, data: d })),
       ...meds.map(m => ({ type: 'med', time: m.given_at, data: m })),
+      ...baths.map(b => ({ type: 'bath', time: b.bathed_at, data: b })),
     ].sort((a, b) => new Date(b.time) - new Date(a.time));
 
     const eventsByDay = {};
@@ -3088,7 +3376,7 @@
       <div class="helena-age">${formatAge(age)}</div>
       <div class="helena-born">${esc(bornLine(p))}</div>
       <div class="helena-daysold">${age.totalDays} day${age.totalDays !== 1 ? 's' : ''} old</div>
-      <button class="helena-share" onclick="shareKeepsake()">Share ♡</button>`;
+      <button class="helena-share" onclick="openSharePicker()">Share ♡</button>`;
   }
 
   // Filled in by later tasks:
@@ -3628,6 +3916,313 @@
     }, 'image/png');
   }
 
+  // ══════════════════════════════════
+  // SHARE CARD DESIGNS + PICKER
+  // ══════════════════════════════════
+
+  // Shared blob → Web Share / download
+  function shareCanvas(cv, filename) {
+    return new Promise(resolve => {
+      cv.toBlob(async blob => {
+        if (!blob) { resolve(); return; }
+        const file = new File([blob], filename, { type: 'image/png' });
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: babyName() + ' ♡' });
+            resolve(); return;
+          }
+        } catch (e) { /* fall through to download */ }
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        resolve();
+      }, 'image/png');
+    });
+  }
+
+  // ── Canvas helpers for themed cards ──
+  function ageHeadline(birthDateStr) {
+    if (!birthDateStr) return '♡';
+    const a = computeAge(birthDateStr, new Date());
+    if (a.years >= 1) return a.years + (a.years === 1 ? ' Year' : ' Years');
+    if (a.months >= 1) return a.months + (a.months === 1 ? ' Month' : ' Months');
+    const weeks = Math.floor(a.totalDays / 7);
+    if (weeks >= 1) return weeks + (weeks === 1 ? ' Week' : ' Weeks');
+    return a.totalDays + (a.totalDays === 1 ? ' Day' : ' Days');
+  }
+  function drawCelestialStars(ctx, W, H) {
+    let s = 20260706; // deterministic field → stable renders
+    const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+    for (let i = 0; i < 120; i++) {
+      const x = rnd() * W, y = rnd() * (H * 0.66), rr = rnd() * 2.1 + 0.5;
+      ctx.globalAlpha = 0.35 + rnd() * 0.6;
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fillStyle = rnd() > 0.82 ? '#FFE9A8' : '#F0E6FF'; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawFivePointStar(ctx, cx, cy, outer, inner, color, glow) {
+    ctx.save();
+    if (glow) { ctx.shadowColor = color; ctx.shadowBlur = 18; }
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + i * Math.PI / 5;
+      const rad = i % 2 === 0 ? outer : inner;
+      const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    ctx.restore();
+  }
+  function drawCrescentMoon(ctx, cx, cy, R) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,233,168,0.6)'; ctx.shadowBlur = 30;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0.5 * Math.PI, 1.5 * Math.PI, false);
+    ctx.arc(cx + R * 0.62, cy, R * 1.03, 1.5 * Math.PI, 0.5 * Math.PI, true);
+    ctx.closePath();
+    ctx.fillStyle = '#FFE9A8'; ctx.fill();
+    ctx.restore();
+  }
+  function drawArchPath(ctx, x, y, w, h) {
+    const r = w / 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + r);
+    ctx.arc(x + r, y + r, r, Math.PI, 2 * Math.PI, false);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+  }
+
+  // ── Design 1: Milestone Age Card · Celestial ──
+  async function drawMilestoneCelestialCard() {
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const p = babyProfile || {}, milestones = milestonesList || [];
+    const W = 1080, H = 1350;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#243247'); bg.addColorStop(0.45, '#3a2f52'); bg.addColorStop(1, '#0c0a12');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+    drawCelestialStars(ctx, W, H);
+    drawFivePointStar(ctx, 168, 214, 17, 6, '#FFE9A8', true);
+    drawFivePointStar(ctx, 470, 150, 11, 4, '#F0E6FF', true);
+    drawFivePointStar(ctx, 250, 470, 9, 3.5, '#F0E6FF', false);
+    drawFivePointStar(ctx, 840, 560, 10, 4, '#FFE9A8', false);
+    drawCrescentMoon(ctx, 872, 214, 82);
+
+    ctx.textAlign = 'center';
+    const cx = W / 2, cyP = 486, r = 208;
+    const glow = ctx.createRadialGradient(cx, cyP, 40, cx, cyP, 360);
+    glow.addColorStop(0, 'rgba(232,116,138,0.28)'); glow.addColorStop(1, 'rgba(232,116,138,0)');
+    ctx.fillStyle = glow; ctx.fillRect(cx - 380, cyP - 380, 760, 760);
+
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cyP, r, 0, Math.PI * 2); ctx.clip();
+    const img = p.photo ? await loadImageEl(p.photo) : null;
+    if (img) {
+      const side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      ctx.drawImage(img, sx, sy, side, side, cx - r, cyP - r, r * 2, r * 2);
+    } else {
+      ctx.fillStyle = '#241c2e'; ctx.fillRect(cx - r, cyP - r, r * 2, r * 2);
+      ctx.fillStyle = '#e8748a'; ctx.font = '170px "DM Serif Display", serif';
+      ctx.textBaseline = 'middle'; ctx.fillText(helenaInitial(), cx, cyP + 10); ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cyP, r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(232,116,138,0.7)'; ctx.lineWidth = 7; ctx.stroke();
+
+    ctx.fillStyle = '#efe9f5'; ctx.font = '52px "DM Serif Display", serif';
+    ctx.fillText(p.name || babyName(), cx, 806);
+    ctx.save();
+    ctx.shadowColor = 'rgba(232,116,138,0.5)'; ctx.shadowBlur = 26;
+    ctx.fillStyle = '#e8748a'; ctx.font = '132px "DM Serif Display", serif';
+    ctx.fillText(ageHeadline(p.birth_date), cx, 946);
+    ctx.restore();
+
+    ctx.fillStyle = '#b9b3c9'; ctx.font = '32px "DM Sans", sans-serif';
+    if (p.birth_date) {
+      ctx.fillText(bornLine(p), cx, 1010);
+      ctx.fillText(computeAge(p.birth_date, new Date()).totalDays + ' days old', cx, 1056);
+    }
+    if (milestones[0]) {
+      ctx.fillStyle = 'rgba(240,230,255,0.85)'; ctx.font = '34px "DM Sans", sans-serif';
+      ctx.fillText('♡ ' + milestones[0].title, cx, 1156);
+    }
+    ctx.fillStyle = 'rgba(232,116,138,0.85)'; ctx.font = '34px "DM Sans", sans-serif';
+    ctx.fillText((p.name || babyName()) + '  ♡', cx, H - 70);
+    return cv;
+  }
+
+  // ── Design 2: Birth Stats Announcement · Minimalist Arch (light) ──
+  async function drawBirthStatsCard() {
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const p = babyProfile || {};
+    const W = 1080, H = 1350;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#FDF7F2'); bg.addColorStop(1, '#F6E4DD');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+    const aw = 660, ah = 770, ax = (W - aw) / 2, ay = 96;
+    ctx.save(); drawArchPath(ctx, ax, ay, aw, ah); ctx.clip();
+    const img = p.photo ? await loadImageEl(p.photo) : null;
+    if (img) {
+      const side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      ctx.drawImage(img, sx, sy, side, side, ax, ay, aw, ah);
+    } else {
+      ctx.fillStyle = '#f3dde3'; ctx.fillRect(ax, ay, aw, ah);
+      ctx.fillStyle = '#e8748a'; ctx.font = '210px "DM Serif Display", serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(helenaInitial(), W / 2, ay + ah / 2 + 20); ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(232,116,138,0.55)'; drawArchPath(ctx, ax, ay, aw, ah); ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#2a2226'; ctx.font = '72px "DM Serif Display", serif';
+    ctx.fillText(p.name || 'Baby', W / 2, 960);
+    ctx.fillStyle = '#9a8a90'; ctx.font = '30px "DM Sans", sans-serif';
+    ctx.fillText(p.birth_date ? bornLine(p) : 'A new little one', W / 2, 1012);
+
+    const stats = [
+      ['WEIGHT', p.birth_weight_kg != null ? p.birth_weight_kg + ' kg' : '—'],
+      ['LENGTH', p.birth_length_cm != null ? p.birth_length_cm + ' cm' : '—'],
+      ['BORN', p.birth_date ? shortDateLabel(p.birth_date) : '—'],
+      ['TIME', p.birth_time ? formatTime(new Date(p.birth_date + 'T' + p.birth_time).toISOString()) : '—'],
+    ];
+    const tw = 366, th = 96, gap = 16, gx = (W - (tw * 2 + gap)) / 2, gy = 1058;
+    stats.forEach((st, i) => {
+      const x = gx + (i % 2) * (tw + gap), y = gy + Math.floor(i / 2) * (th + gap);
+      ctx.fillStyle = 'rgba(232,116,138,0.10)'; roundRectPath(ctx, x, y, tw, th, 18); ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(232,116,138,0.28)'; roundRectPath(ctx, x, y, tw, th, 18); ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#b98a95'; ctx.font = '20px "DM Sans", sans-serif'; ctx.fillText(st[0], x + 24, y + 38);
+      ctx.fillStyle = '#2a2226'; ctx.font = '40px "DM Serif Display", serif'; ctx.fillText(st[1], x + 24, y + 78);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(232,116,138,0.9)'; ctx.font = '30px "DM Sans", sans-serif';
+    ctx.fillText((p.name || babyName()) + '  ♡', W / 2, H - 54);
+    return cv;
+  }
+
+  // ── Design 3: My Firsts (milestone timeline) ──
+  async function drawFirstsCard() {
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const p = babyProfile || {}, items = (milestonesList || []).slice(0, 6);
+    const W = 1080, H = 1350;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1a1012'); bg.addColorStop(1, '#0a0a0a');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(W / 2, 210, 40, W / 2, 210, 420);
+    glow.addColorStop(0, 'rgba(232,116,138,0.20)'); glow.addColorStop(1, 'rgba(232,116,138,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, 620);
+
+    ctx.textAlign = 'center';
+    const cx = W / 2, cyP = 208, r = 118;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cyP, r, 0, Math.PI * 2); ctx.clip();
+    const img = p.photo ? await loadImageEl(p.photo) : null;
+    if (img) {
+      const side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      ctx.drawImage(img, sx, sy, side, side, cx - r, cyP - r, r * 2, r * 2);
+    } else {
+      ctx.fillStyle = '#1c1c1c'; ctx.fillRect(cx - r, cyP - r, r * 2, r * 2);
+      ctx.fillStyle = '#e8748a'; ctx.font = '96px "DM Serif Display", serif';
+      ctx.textBaseline = 'middle'; ctx.fillText(helenaInitial(), cx, cyP + 6); ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(cx, cyP, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(232,116,138,0.6)'; ctx.lineWidth = 6; ctx.stroke();
+
+    ctx.fillStyle = '#f5f0ee'; ctx.font = '46px "DM Serif Display", serif';
+    ctx.fillText(p.name || babyName(), cx, 402);
+    ctx.fillStyle = '#e8748a'; ctx.font = '24px "DM Sans", sans-serif';
+    ctx.fillText('M Y   F I R S T S', cx, 446);
+
+    if (!items.length) {
+      ctx.fillStyle = '#888'; ctx.font = '32px "DM Sans", sans-serif';
+      ctx.fillText('No firsts logged yet ♡', cx, 660);
+    } else {
+      let y = 560; const lx = 214;
+      items.forEach((m, i) => {
+        if (i < items.length - 1) { ctx.strokeStyle = 'rgba(232,116,138,0.3)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, y + 8); ctx.lineTo(lx, y + 116); ctx.stroke(); }
+        ctx.beginPath(); ctx.arc(lx, y, 9, 0, Math.PI * 2); ctx.fillStyle = '#e8748a'; ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#f0eaf0'; ctx.font = '40px "DM Serif Display", serif'; ctx.fillText(m.title, lx + 42, y + 12);
+        ctx.fillStyle = '#9a9aa5'; ctx.font = '26px "DM Sans", sans-serif'; ctx.fillText(shortDateLabel(m.achieved_on), lx + 42, y + 52);
+        y += 118;
+      });
+      ctx.textAlign = 'center';
+    }
+    ctx.fillStyle = 'rgba(232,116,138,0.85)'; ctx.font = '30px "DM Sans", sans-serif';
+    ctx.fillText((p.name || babyName()) + '  ♡', cx, H - 54);
+    return cv;
+  }
+
+  // ── Picker ──
+  const CARD_DESIGNS = [
+    { id: 'classic',   label: 'Classic',            draw: () => drawKeepsakeCanvas() },
+    { id: 'celestial', label: '☾ Milestone',        draw: () => drawMilestoneCelestialCard() },
+    { id: 'stats',     label: '⌂ Birth Stats',      draw: () => drawBirthStatsCard() },
+    { id: 'firsts',    label: '♡ My Firsts',        draw: () => drawFirstsCard() },
+  ];
+  let cardPreviewCanvas = null;
+
+  async function openSharePicker() {
+    if (!babyProfile || !babyProfile.birth_date) return;
+    closeSharePicker();
+    const ov = document.createElement('div');
+    ov.id = 'sharePicker';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,0.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);';
+    ov.innerHTML = `
+      <div style="width:100%;max-width:460px;margin:0 auto;display:flex;flex-direction:column;height:100%;height:100dvh;">
+        <div style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:20px 18px 6px;">
+          <div style="font-family:'DM Serif Display',serif;font-size:21px;color:#f5f0ee;">Share a card ♡</div>
+          <button onclick="closeSharePicker()" aria-label="Close" style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,0.15);background:transparent;color:#f5f0ee;font-size:18px;cursor:pointer;">×</button>
+        </div>
+        <div style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:6px 16px;">
+          <canvas id="sharePreviewCanvas" style="max-width:min(92vw,420px);max-height:64vh;height:auto;width:auto;border-radius:16px;box-shadow:0 12px 44px rgba(0,0,0,0.6);background:#0a0a0a;"></canvas>
+        </div>
+        <div id="sharePickerChips" style="flex-shrink:0;display:flex;gap:8px;overflow-x:auto;padding:12px 16px;scrollbar-width:none;"></div>
+        <div style="flex-shrink:0;padding:0 16px calc(env(safe-area-inset-bottom,16px) + 20px);">
+          <button onclick="shareSelectedCard()" style="width:100%;padding:15px;border-radius:14px;border:none;background:#e8748a;color:#fff;font-family:'DM Sans',sans-serif;font-size:15px;font-weight:500;cursor:pointer;">Share / Save ♡</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if (e.target === ov) closeSharePicker(); });
+    document.getElementById('sharePickerChips').innerHTML = CARD_DESIGNS.map(d =>
+      `<button data-card="${d.id}" onclick="selectCardDesign('${d.id}')" style="flex-shrink:0;padding:9px 15px;border-radius:20px;border:1px solid rgba(255,255,255,0.14);background:transparent;color:#b9b3c9;font-family:'DM Sans',sans-serif;font-size:13px;cursor:pointer;white-space:nowrap;">${d.label}</button>`
+    ).join('');
+    selectCardDesign(CARD_DESIGNS[0].id);
+  }
+  async function selectCardDesign(id) {
+    const d = CARD_DESIGNS.find(x => x.id === id); if (!d) return;
+    document.querySelectorAll('#sharePickerChips button').forEach(b => {
+      const on = b.dataset.card === id;
+      b.style.background = on ? 'rgba(232,116,138,0.16)' : 'transparent';
+      b.style.borderColor = on ? '#e8748a' : 'rgba(255,255,255,0.14)';
+      b.style.color = on ? '#e8748a' : '#b9b3c9';
+    });
+    const dst = document.getElementById('sharePreviewCanvas'); if (!dst) return;
+    const src = await d.draw();
+    dst.width = src.width; dst.height = src.height;
+    dst.getContext('2d').drawImage(src, 0, 0);
+    cardPreviewCanvas = src;
+  }
+  function closeSharePicker() {
+    const ov = document.getElementById('sharePicker'); if (ov) ov.remove();
+    cardPreviewCanvas = null;
+  }
+  async function shareSelectedCard() {
+    if (cardPreviewCanvas) await shareCanvas(cardPreviewCanvas, babyName().toLowerCase() + '.png');
+  }
+
   // ── Per-entry share card ──
   function loadImageCORS(src) {
     return new Promise(resolve => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => resolve(i); i.onerror = () => resolve(null); i.src = src; });
@@ -3693,11 +4288,12 @@
     const today = localDayKey(new Date().toISOString());
     if (today === viewDayKey) return;
     // Don't clobber an open editor/form; retry on a later tick once it closes.
-    if (editingFeedId || editingDiaperId || editingMedDoseId || medFormState) return;
+    if (editingFeedId || editingDiaperId || editingBathId || editingMedDoseId || medFormState) return;
     viewDayKey = today;
     updateHeaderDate();
     fetchTodayFeedings();
     fetchTodayDiapers();
+    fetchTodayBaths();
     fetchLastDiaperChange();
     fetchMeds();
     if (babyProfile) renderHelenaHero();
@@ -3713,8 +4309,10 @@
 
   fetchTodayFeedings();
   fetchTodayDiapers();
+  fetchTodayBaths();
   fetchLastDiaperChange();
   fetchMeds();
+  fetchSickness();
   fetchHelena();
 </script>
 
